@@ -1,5 +1,5 @@
 import {
-  "openlepus/moonsh/dsl" @sh,
+  "openlepus/moonsh" @sh,
 }
 
 import {

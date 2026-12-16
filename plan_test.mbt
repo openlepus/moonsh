@@ -151,8 +151,8 @@ async test "exit policy belongs to a context and is copied on construction" {
   let codes = [0, 1]
   let probe = sh.accept(codes)
   codes.clear()
-  assert_true(@sh.ok[probe <+ "false"])
-  assert_false(@sh.ok[sh <+ "false"])
+  assert_true(@sh.ok(probe <+ "false"))
+  assert_false(@sh.ok(sh <+ "false"))
   let plan : @sh.Plan = probe["Expected"] <+ "false"
   plan.run()
 }
@@ -166,7 +166,7 @@ fn argument(reject : Bool) -> String raise {
 }
 
 ///|
-fn nested(plan : @sh.Plan) -> String {
+async fn nested(plan : @sh.Plan) -> String {
   plan.preview()
 }
 
@@ -195,17 +195,17 @@ async test "an interrupted shared writer cannot join a retry at the same source 
   let prefix = "first-"
   let values = []
   for reject in [true, false, false] {
-    let value = @sh.text[sh <+ "printf %s \{prefix}\{argument(reject)}"] catch {
-        _ => continue
-      }
+    let value = @sh.capture(sh <+ "printf %s \{prefix}\{argument(reject)}") catch {
+      _ => continue
+    }
     values.push(value)
   }
   assert_eq(values, ["first-ok"])
   let results = []
   for reject in [true, false, false] {
-    let value = @sh.text[sh <+ "printf %s \{argument(reject)}"] catch {
-        _ => continue
-      }
+    let value = @sh.capture(sh <+ "printf %s \{argument(reject)}") catch {
+      _ => continue
+    }
     results.push(value)
   }
   assert_eq(results, ["ok"])

@@ -37,14 +37,6 @@ async test "nonpositive limits fail before a command starts" {
       e => raise e
     }
     assert_true(invalid_plan_jobs)
-    let invalid_parallel_jobs = try {
-      @sh.parallel([cmd], jobs=limit)
-      false
-    } catch {
-      Failure(_) => true
-      e => raise e
-    }
-    assert_true(invalid_parallel_jobs)
   }
   assert_false(@fs.exists(dir + "/unexpected"))
 }
@@ -56,7 +48,7 @@ async test "labelled steps and inferred plans stay inert until run" {
   let name = "two words | *"
   let plans = []
   @sh.script(ctx=@sh.context().at(dir)) <| sh => {
-    let @sh.Step(create) = sh["Write"] <+ "touch \{name}"
+    let @sh.Step(create) = sh.stage("Write") <+ "touch \{name}"
     let check : @sh.Plan = sh <+ "test -f \{name}"
     plans.push(create)
     plans.push(check)

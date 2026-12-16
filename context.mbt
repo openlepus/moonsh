@@ -92,7 +92,6 @@ pub fn Context::command(
 
 ///|
 /// In a synchronous helper, template results are always descriptions.
-/// The argv constructor bypasses this experimental lowering.
 pub trait PartResult {
   fn emit(Context, Part) -> Self raise
 }

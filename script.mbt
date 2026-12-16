@@ -1,40 +1,77 @@
 ///|
-/// One sh receiver for inert commands, plans, foreground effects and tasks.
-/// Keep the receiver inside script. Commands and plans can outlive the scope.
-struct Script {
-  jobs : Jobs
+/// Derived receivers keep the same task group and use separate template writers.
+struct Shell {
   ctx : Context
   state : ScriptState
 }
 
 ///|
 priv struct ScriptState {
+  group : @async.TaskGroup
+  jobs : Int32
+  mut owners : Int32
   mut unfinished : Int32
 }
 
 ///|
+pub suberror ScopeClosed
+
+///|
+/// Give each submitted plan its own job budget. The group joins every task.
+pub async fn script(
+  body : async (Shell) -> Unit,
+  ctx~ : Context = context(),
+  jobs~ : Int32 = 2,
+) -> Unit {
+  guard jobs > 0 else { fail("jobs must be positive") }
+  @async.with_task_group(group => {
+    let state = ScriptState::{ group, jobs, owners: 1, unfinished: 0, }
+    defer {
+      state.owners -= 1
+    }
+    let sh = Shell::{ ctx: { ..ctx, draft: fresh(), }, state, }
+    body(sh)
+    sh.check_finished()
+  })
+}
+
+///|
+fn Shell::check_open(self : Shell) -> Unit raise {
+  guard self.state.owners > 0 else { raise ScopeClosed }
+}
+
+///|
+/// The last producer checks for incomplete fragments. A sibling may
+/// still be evaluating an interpolation when the callback returns.
+fn Shell::check_finished(self : Shell) -> Unit raise {
+  guard self.state.owners > 1 || self.state.unfinished == 0 else {
+    fail("Unfinished script command")
+  }
+}
+
+///|
 /// Derive a working directory without changing the task owner.
-pub fn Script::at(self : Script, path : String) -> Script {
+pub fn Shell::at(self : Shell, path : String) -> Shell {
   { ..self, ctx: self.ctx.at(path), }
 }
 
 ///|
-pub fn Script::env(
-  self : Script,
+pub fn Shell::env(
+  self : Shell,
   vars : Map[String, String],
   unset~ : ArrayView[String] = [],
-) -> Script {
+) -> Shell {
   { ..self, ctx: self.ctx.env(vars, unset~), }
 }
 
 ///|
-pub fn Script::accept(self : Script, codes : ArrayView[Int32]) -> Script raise {
+pub fn Shell::accept(self : Shell, codes : ArrayView[Int32]) -> Shell raise {
   { ..self, ctx: self.ctx.accept(codes), }
 }
 
 ///|
-pub fn Script::command(
-  self : Script,
+pub fn Shell::command(
+  self : Shell,
   program : String,
   args : ArrayView[String],
 ) -> @process.Cmd raise {
@@ -43,33 +80,8 @@ pub fn Script::command(
 
 ///|
 /// A labelled step has a separate writer, including in a synchronous helper.
-#alias("_[_]")
-pub fn Script::stage(self : Script, label : String) -> Stage {
+pub fn Shell::stage(self : Shell, label : String) -> Stage {
   self.ctx[label]
-}
-
-///|
-/// The named callback owns foreground commands and background handles.
-pub async fn script(
-  body : async (Script) -> Unit,
-  ctx~ : Context = context(),
-) -> Unit {
-  scope(jobs => {
-    let ctx = { ..ctx, draft: fresh(), }
-    let state = ScriptState::{ unfinished: 0, }
-    let sh = Script::{ jobs, ctx, state, }
-    body(sh)
-    sh.check_finished()
-  })
-}
-
-///|
-/// The last producer checks for incomplete fragments. A sibling may
-/// still be evaluating an interpolation when the callback returns.
-fn Script::check_finished(self : Script) -> Unit raise {
-  guard self.jobs.owners > 1 || self.state.unfinished == 0 else {
-    fail("Unfinished script command")
-  }
 }
 
 ///|
@@ -91,10 +103,9 @@ pub(all) struct Spawn(@async.Task[Unit])
 pub(all) struct Job(@async.Task[String])
 
 ///|
-/// Only intermediate interpolation fragments are Unit. Custom result
-/// bindings can delegate to a built-in mode to finish the same template.
-pub(open) trait Mode {
-  async fn dispatch(Script, Part) -> Self
+/// Only intermediate interpolation fragments are Unit.
+pub trait Mode {
+  async fn dispatch(Shell, Part) -> Self
 }
 
 ///|
@@ -124,35 +135,38 @@ pub impl Mode for Step with fn dispatch(sh, piece) {
 
 ///|
 pub impl Mode for Run with fn dispatch(sh, piece) {
-  run[PartResult::emit(sh.ctx, piece)]
+  let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
+  cmd.run() |> ignore
   Run
 }
 
 ///|
 pub impl Mode for Line with fn dispatch(sh, piece) {
-  Line(line[PartResult::emit(sh.ctx, piece)])
+  Line(capture(PartResult::emit(sh.ctx, piece)).trim_end(chars="\n").to_owned())
 }
 
 ///|
 pub impl Mode for Text with fn dispatch(sh, piece) {
-  Text(text[PartResult::emit(sh.ctx, piece)])
+  Text(capture(PartResult::emit(sh.ctx, piece)))
 }
 
 ///|
 pub impl Mode for Spawn with fn dispatch(sh, piece) {
-  Spawn(sh.jobs[PartResult::emit(sh.ctx, piece)])
+  let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
+  Spawn(sh.state.group.spawn(() => cmd.run() |> ignore))
 }
 
 ///|
 pub impl Mode for Job with fn dispatch(sh, piece) {
-  Job(sh.jobs.capture(PartResult::emit(sh.ctx, piece)))
+  let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
+  Job(sh.state.group.spawn(() => capture(cmd)))
 }
 
 ///|
 /// Track unfinished templates across all derived contexts, including temporary
 /// receivers such as sh.at(dir). A discarded Unit must never start a process.
-async fn[R : Mode] Script::fragment(
-  self : Script,
+async fn[R : Mode] Shell::fragment(
+  self : Shell,
   locs : ArgsLoc,
   piece : Part,
 ) -> R {
@@ -170,8 +184,8 @@ async fn[R : Mode] Script::fragment(
 
 ///|
 #callsite(autofill(args_loc))
-pub async fn[R : Mode] Script::write_string(
-  self : Script,
+pub async fn[R : Mode] Shell::write_string(
+  self : Shell,
   s : String,
   args_loc~ : ArgsLoc,
 ) -> R {
@@ -180,8 +194,8 @@ pub async fn[R : Mode] Script::write_string(
 
 ///|
 #callsite(autofill(args_loc))
-pub async fn[A : ShellArg, R : Mode] Script::write_string_interpolation(
-  self : Script,
+pub async fn[A : ShellArg, R : Mode] Shell::write_string_interpolation(
+  self : Shell,
   arg : A,
   args_loc~ : ArgsLoc,
 ) -> R {

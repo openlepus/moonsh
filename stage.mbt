@@ -40,7 +40,7 @@ fn Template::plan(self : Template, ctx : Context, label : String) -> Plan raise 
       Args(_) => template.write_string("<args>")
     }
   }
-  Command(label, template.to_string(), cmd)
+  plan(Command(label, template.to_string(), cmd))
 }
 
 ///|
