@@ -1,6 +1,6 @@
 ///|
-/// The example also works with a single slot. The named action must
-/// be able to run its own command without waiting for a second slot.
-async test "quick start with a single plan slot" {
+/// The checksum action can launch its command even with a one-slot budget.
+/// sha256sum -c fails this test if the manifest is missing or invalid.
+async test "pack and verify a documentation bundle with a single slot" {
   @sh.script(demo, jobs=1)
 }

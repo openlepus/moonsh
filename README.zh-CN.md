@@ -12,56 +12,75 @@
 **Moonsh 是一个用于组合任务的 MoonBit 库。** 你可以把 Shell 命令和普通 MoonBit 函数组合成可复用的执行计划，先预览，再选择在前台运行或交给任务组执行。同一份代码可以用于本地脚本和 CI。
 
 ```moonbit nocheck
-let Step(prepare) = sh <+ "mkdir -p \{output}"
-let Step(generate) = sh[generate_docs]
-let Step(validate) = sh[check_links]
-let @sh.Run = sh[prepare + (generate & validate)]
+let Step(pack) = sh <+ "tar -cf \{archive} -- \{files}"
+let Step(list) = sh <+ "tar -tf \{archive}"
+let Step(hash) = sh[write_checksum]
+let Step(verify) = sh <+ "sha256sum -c \{manifest}"
+let @sh.Run = sh[pack + (list & hash) + verify]
 ```
 
-用 `+` 表示前后依赖，用 `&` 组合彼此独立的任务。上例中，生成文档的同时可以检查源文件里的链接。如果要检查生成后的文档，就写成 `prepare + generate + validate`。
+用 `+` 表示前一步成功后才能继续，用 `&` 组合可以并行的任务。上例先打包文档，再同时列出归档内容、计算校验和。两项都成功后，最后一步才会校验归档。
 
 Moonsh 通过 `moonbitlang/core/async/process` 直接启动程序。在 Linux 上，使用 **MoonBit 稳定版**即可通过 `moonrun` 运行 Wasm，也可以编译为 Native。浏览器环境无法启动本机进程。CI 还会用 nightly 检查 LLVM 兼容性。
 
 ## 快速上手
 
-在 MoonBit 项目根目录安装模块。
+在 Linux 上安装 MoonBit 稳定版，检出 `main` 后，在仓库根目录运行这两个示例。它们都使用自带的样例数据，运行时无需联网。
 
 ```sh
-moon add openlepus/moonsh
+moon run --deny-warn cmd/main
+moon run --deny-warn cmd/report
 ```
 
-要使用可组合的 DSL，在可执行包的 `moon.pkg` 中导入 `dsl` 子包，别名设为 `@sh`。已有项目可以继续使用[根包](#根包与带标签的阶段)。
+| 示例 | 主要能力 | `PATH` 中需要的程序 |
+| --- | --- | --- |
+| [文档打包与校验](https://github.com/openlepus/moonsh/tree/main/cmd/main) | 将命令和函数组合成计划，预览后执行打包、查看和校验。 | `tar`、`sha256sum` |
+| [访问日志统计](https://github.com/openlepus/moonsh/tree/main/cmd/report) | 同时启动三条管道，取回各自的输出，汇总为一行报告。 | `printf`、`cut`、`sort` |
+
+**版本说明**　Mooncakes 已发布的版本截至 `0.1.2` 提供[根包](#根包与带标签的阶段)。在[下一次按需发布](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md#publish-a-batch)前，请从仓库运行新版 DSL 示例。要安装已发布版本，可用 `moon add openlepus/moonsh`。
+
+### 文档打包与校验
+
+示例用 `@sh` 作为 DSL 子包的别名，用 MoonBit 的文件 API 管理临时文件。在可执行包的 `moon.pkg` 中加入以下内容。
 
 ```text
 import {
   "openlepus/moonsh/dsl" @sh,
+  "moonbitlang/core/async/fs",
 }
 
 pkgtype(kind: "executable")
 ```
 
-将下面的代码放入 `main.mbt`。`name` 中的竖线是参数内容的一部分，模板里直接写出的竖线则连接两个进程。预览会隐藏 `name` 的值。
+程序先在临时目录中写入两个文件。文件名数组会展开为两个参数，含空格的 `release notes.txt` 依然是一个完整的参数。具名函数用 `Text` 获取包含末尾换行符的校验结果，再写入校验文件。
 
 ```moonbit nocheck
 ///|
-using @sh {type Step, type Spawn, type Line, wait}
+using @sh {type Step, type Text}
 
 ///|
-async fn demo(sh : @sh.Shell) -> Unit {
-  let name = "MoonBit | shell"
-  async fn check_output() -> Unit {
-    let Line(label) = sh <+ "printf %s \{name} | tr a-z A-Z"
-    assert_eq(label, "MOONBIT | SHELL")
+async fn demo(shell : @sh.Shell) -> Unit {
+  let dir = @fs.tmpdir(prefix="moonsh-bundle")
+  defer @fs.remove(dir, recursive=true)
+  let sh = shell.at(dir)
+  let files = ["guide.txt", "release notes.txt"]
+  @fs.write_text(dir + "/" + files[0], "Getting started\n")
+  @fs.write_text(dir + "/" + files[1], "What's new\n")
+
+  let archive = "docs bundle.tar"
+  let manifest = archive + ".sha256"
+  async fn write_checksum() -> Unit {
+    let Text(sum) = sh <+ "sha256sum -- \{archive}"
+    @fs.write_text(dir + "/" + manifest, sum)
   }
 
-  let Step(prepare) = sh <+ "test -n \{name}"
-  let Step(show) = sh <+ "echo \{name}"
-  let Step(check) = sh[check_output]
-  let plan = prepare + (show & check)
+  let Step(pack) = sh <+ "tar -cf \{archive} -- \{files}"
+  let Step(list) = sh <+ "tar -tf \{archive}"
+  let Step(hash) = sh[write_checksum]
+  let Step(verify) = sh <+ "sha256sum -c \{manifest}"
+  let plan = pack + (list & hash) + verify
   println(plan.preview())
-  let Spawn(job) = sh[plan]
-  wait <| job
-  let @sh.Run = sh <+ "echo done"
+  let @sh.Run = sh[plan]
 }
 
 ///|
@@ -70,7 +89,34 @@ async fn main {
 }
 ```
 
-在仓库根目录执行 `moon run --deny-warn cmd/main` 即可运行[完整示例](https://github.com/openlepus/moonsh/tree/main/cmd/main)。请确保 `PATH` 中可以找到 `printf`、`test`、`echo` 和 `tr`。独立的 `.mbtx` 脚本在导入区引入 DSL 子包后也能使用相同的代码。Moonsh 无需转换源码或定制语言服务器。
+预览用 `<arg>` 表示归档文件名，用 `<args>` 表示文件列表。实际运行会打印两个文件名和校验结果。文件缺失或校验失败会让脚本报错。无论成功还是失败，`defer` 都会清理临时目录。
+
+### 并行统计访问日志
+
+第二个示例通过 `using @sh {type Job, wait}` 引入所需的类型和函数。每行日志按制表符分隔，依次记录客户端、路径和 HTTP 状态码。在第一次 `wait` 之前启动全部三条管道，每个 `Job` 都会捕获对应管道的输出。
+
+```moonbit nocheck
+///|
+async fn report(sh : @sh.Shell, rows : Array[String]) -> String {
+  // Each row is one argument. Launch all three queries before waiting.
+  let format = "%s\n"
+  let Job(clients) = sh <+ "printf \{format} \{rows} | cut -f1 | sort -u"
+  let Job(routes) = sh <+ "printf \{format} \{rows} | cut -f2 | sort -u"
+  let Job(statuses) = sh <+ "printf \{format} \{rows} | cut -f3"
+  let users = (wait <| clients).split("\n").count_if(s => !s.is_empty())
+  let paths = (wait <| routes).split("\n").count_if(s => !s.is_empty())
+  let errors = (wait <| statuses).split("\n").count_if(s => s.has_prefix("5"))
+  "requests=\{rows.length()} clients=\{users} routes=\{paths} server_errors=\{errors}"
+}
+```
+
+示例中的六条请求会得到以下统计结果。
+
+```text
+requests=6 clients=3 routes=4 server_errors=2
+```
+
+这里的数据量很小，可以直接通过参数传入。处理大型日志时，建议把文件路径交给命令行工具，流式读取数据。两个示例都使用普通 MoonBit 语法，配好导入和 `async fn main` 入口后也能用在 `.mbtx` 脚本中。
 
 ## 选择执行方式和结果
 
@@ -78,13 +124,13 @@ async fn main {
 
 | 用途 | 命令 | 具名函数 | 计划 |
 | --- | --- | --- | --- |
-| 描述待执行的任务 | `let Step(p) = sh <+ "true"` | `let Step(p) = sh[build]` | `let Step(p) = sh[plan]` |
-| 执行并等待完成 | `let @sh.Run = sh <+ "true"` | `let @sh.Run = sh[build]` | `let @sh.Run = sh[plan]` |
-| 启动后台任务 | `let Spawn(t) = sh <+ "true"` | `let Spawn(t) = sh[build]` | `let Spawn(t) = sh[plan]` |
+| 描述待执行的任务 | `let Step(p) = sh <+ "tar -tf \{archive}"` | `let Step(p) = sh[write_checksum]` | `let Step(p) = sh[plan]` |
+| 执行并等待完成 | `let @sh.Run = sh <+ "tar -tf \{archive}"` | `let @sh.Run = sh[write_checksum]` | `let @sh.Run = sh[plan]` |
+| 启动后台任务 | `let Spawn(t) = sh <+ "tar -tf \{archive}"` | `let Spawn(t) = sh[write_checksum]` | `let Spawn(t) = sh[plan]` |
 
 `Step` 只保存任务描述。预览不会启动命令，也不会调用具名函数。每次运行计划都会重新执行任务，重复调用 `wait <| t` 则会得到同一个任务的结果。即使丢弃了任务句柄，脚本退出前也会等待未完成的任务。任务失败时，同组的其他任务会被取消。
 
-`sh[build]` 接受类型为 `async () -> Unit` 的具名函数。函数可以捕获局部变量，也可以运行其他命令。构造计划时可以计算不产生副作用的输入，把有副作用的操作留在函数体内。如果计划捕获了当前脚本的接收者 `sh`，就必须在该脚本的作用域内执行完毕。只包含独立命令的计划可以在作用域结束后继续使用。
+`sh[write_checksum]` 接受类型为 `async () -> Unit` 的具名函数。函数可以捕获局部变量，也可以运行其他命令。构造计划时可以计算不产生副作用的输入，把有副作用的操作留在函数体内。如果计划捕获了当前脚本的接收者 `sh`，就必须在该脚本的作用域内执行完毕。只包含独立命令的计划可以在作用域结束后继续使用。
 
 动态生成的任务列表可以用 `@sh.seq(steps)` 或 `@sh.par(steps)` 组合。两者都会在构造时复制列表。每次提交的计划默认最多同时执行两个任务，可用 `@sh.script(demo, jobs=4)` 或 `plan.run(jobs=4)` 调整。每个单独的 `Spawn` 都会启动一次独立运行。要让多个任务共享同一并发上限，请先组合，再提交整个计划。
 
@@ -112,25 +158,28 @@ async fn main {
 
 ```mbt check
 ///|
-async test "compose a labelled stage with a MoonBit function" {
-  let ctx = @sh.context()
-  let label = "hello world"
-  let check : @sh.Plan = ctx["Validate"] <+ "test -n \{label}"
-  let mut calls = 0
-  async fn report() -> Unit {
-    let text = @sh.line[ctx <+ "printf %s \{label}"]
-    assert_eq(text, label)
-    calls += 1
+async test "stage a document and verify its contents in MoonBit" {
+  let dir = @fs.tmpdir(prefix="moonsh-stage")
+  defer @fs.remove(dir, recursive=true)
+  let ctx = @sh.context().at(dir)
+  let name = "user guide.md"
+  @fs.write_text(dir + "/" + name, "# Guide\n")
+  let prepare : @sh.Plan = ctx["Prepare"] <+ "mkdir -p dist"
+  let copy : @sh.Plan = ctx["Copy guide"] <+ "cp -- \{name} dist/"
+  async fn verify() -> Unit {
+    assert_eq(@fs.read_text(dir + "/dist/" + name), "# Guide\n")
   }
 
-  @dsl.script(sh => {
-    let @dsl.Step(last) = sh[report]
-    let plan = @dsl.from_plan(check) + last
-    assert_true(plan.preview().contains("Validate"))
-    assert_eq(calls, 0)
-    let @dsl.Run = sh[plan]
-    assert_eq(calls, 1)
-  })
+  async fn stage(sh : @dsl.Shell) -> Unit {
+    let @dsl.Step(check) = sh[verify]
+    let plan = @dsl.from_plan(prepare + copy) + check
+    assert_false(plan.preview().contains(name))
+    assert_false(@fs.exists(dir + "/dist"))
+    let @dsl.Spawn(job) = sh[plan]
+    @dsl.wait(job)
+  }
+
+  @dsl.script(stage)
 }
 ```
 
@@ -140,12 +189,12 @@ async test "compose a labelled stage with a MoonBit function" {
 
 ```mbt check
 ///|
-async test "argument boundaries survive a pipeline" {
-  let sh = @sh.context()
-  let names = ["two words", "a|b", ""]
-  let format = "[%s]"
-  let output = @sh.text[sh <+ "printf \{format} \{names} | cat"]
-  assert_eq(output, "[two words][a|b][]")
+async test "list unique asset names without splitting filenames" {
+  let sh = @sh.context().env({ "LC_ALL": "C" })
+  let assets = ["logo mark.svg", "a|b.png", "logo mark.svg"]
+  let format = "%s\n"
+  let unique = @sh.line[sh <+ "printf \{format} \{assets} | sort -u"]
+  assert_eq(unique, "a|b.png\nlogo mark.svg")
 }
 ```
 
@@ -155,14 +204,18 @@ async test "argument boundaries survive a pipeline" {
 
 ## 配置与错误处理
 
+`grep` 没找到匹配项时返回退出码 1。可以把它当作判断条件，也可以显式接受该退出码，得到空字符串。退出码 2 仍会使任务失败。
+
 ```mbt check
 ///|
-async test "derive an environment and inspect an exit status" {
-  let sh = @sh.context().env({ "BUILD_MODE": "release" })
-  assert_eq(@sh.line[sh <+ "printenv BUILD_MODE"], "release")
-  assert_false(@sh.ok[sh <+ "false"])
-  let probe = sh.accept([0, 1])
-  assert_true(@sh.ok[probe <+ "false"])
+async test "treat an empty search as an expected result" {
+  let sh = @sh.context()
+  let log = "INFO build complete\n"
+  let pattern = "ERROR"
+  assert_false(@sh.ok[sh <+ "printf %s \{log} | grep -F \{pattern}"])
+  let search = sh.accept([0, 1])
+  let matches = @sh.text[search <+ "printf %s \{log} | grep -F \{pattern}"]
+  assert_eq(matches, "")
 }
 ```
 
@@ -172,17 +225,22 @@ async test "derive an environment and inspect an exit status" {
 
 ## 计划与超时
 
+按文件列表为每个文件创建一个检查任务。整个任务组共用三秒的超时时间，最多同时检查两个文件。
+
 ```mbt check
 ///|
-async test "preview and execute a plan" {
-  let sh = @sh.context()
-  let value = "ready"
-  let plan = @sh.seq([
-    sh["Validate"] <+ "test -n \{value}",
-    @sh.par([sh["A"] <+ "true", sh["B"] <+ "true"]),
-  ])
-  assert_true(plan.preview().contains("test -n <arg>"))
-  plan.within(3000).run(jobs=2)
+async test "check a list of deliverables under a shared deadline" {
+  let dir = @fs.tmpdir(prefix="moonsh-artifacts")
+  defer @fs.remove(dir, recursive=true)
+  let ctx = @sh.context().at(dir)
+  let checks : Array[@sh.Plan] = []
+  for file in ["guide.md", "notes.md", "index.md"] {
+    @fs.write_text(dir + "/" + file, "# Documentation\n")
+    checks.push(ctx["Nonempty file"] <+ "test -s \{file}")
+  }
+  let plan = @sh.par(checks).within(3000)
+  assert_true(plan.preview().contains("test -s <arg>"))
+  plan.run(jobs=2)
 }
 ```
 
@@ -199,8 +257,10 @@ Moonsh 使用编译器为 `<+` 生成的插值回调。请立即绑定每个模�
 本地和[工作流步骤](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idsteps)可以运行同一个程序。检出仓库并安装 MoonBit 稳定版后，下面的步骤会运行当前检出版本中的示例。
 
 ```yaml
-- name: Exercise the Moonsh DSL
+- name: Verify a documentation bundle
   run: moon run --deny-warn cmd/main
+- name: Summarize a sample access log
+  run: moon run --deny-warn cmd/report
 ```
 
 在自己的项目中，将路径替换为自动化任务所在的包或 `.mbtx` 文件。让错误向上传播，运行器才能将步骤标记为失败。运行器矩阵、权限、密钥和发布环境由 Actions 管理。用 Moonsh 编排单个作业内的依赖和并发。需要分别显示检查状态时，请拆成多个步骤。
@@ -212,7 +272,7 @@ Moonsh 使用编译器为 `<+` 生成的插值回调。请立即绑定每个模�
 | 当前写法 | 原因 | 可重新评估的条件 |
 | --- | --- | --- |
 | `sh <+ "echo \{value}"` | 写入器分别接收字面文本和带类型的值。`[]` 中的普通字符串插值会丢失参数边界。 | 参数位置支持能保留每一处插值的类型化模板字面量 |
-| `sh[build]` 和 `sh[plan]` | 索引可重载。函数可隐式包装进单字段结构体，裸函数类型无法直接实现自定义 trait。DSL 通过计划句柄共用同一索引。 | 函数类型可实现 trait，或按类型重载索引并直接接受原有计划 |
+| `sh[write_checksum]` 和 `sh[plan]` | 索引可重载。函数可隐式包装进单字段结构体，裸函数类型无法直接实现自定义 trait。DSL 通过计划句柄共用同一索引。 | 函数类型可实现 trait，或按类型重载索引并直接接受原有计划 |
 | 分别提供 `Script` 和 `Shell` | 原有索引接收阶段标签，新索引接收函数或计划。 | 两种索引签名可兼容地重载 |
 | `let @sh.Run`、`wait <\| task` | 单独导入枚举类型不会将构造器带入作用域。`await` 是保留字。 | 支持导入构造器或提供原生等待任务的表达式 |
 | `a + (b & c)`、`seq(steps)` | 严格警告模式下，混用运算符需要显式分组。列表可以容纳任意数量的步骤。 | 混用运算符时可以无歧义地分组，或支持用户定义的变长参数 |

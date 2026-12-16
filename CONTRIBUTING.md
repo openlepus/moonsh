@@ -19,7 +19,8 @@ Moonsh follows the [MoonBit module layout](https://docs.moonbitlang.com/en/stabl
 | --- | --- |
 | `.` | Root library for commands, labelled stages, jobs and scheduling |
 | `dsl/` | Opt-in DSL for composing commands, functions and plans |
-| `cmd/main/` | Executable quick start, excluded from the published library |
+| `cmd/main/` | Documentation bundle example with archive creation and checksum verification |
+| `cmd/report/` | Access log example with concurrent pipelines and captured output |
 | `.github/scripts/` | Standalone MoonBit scripts for CI and release automation |
 
 Keep the examples in [English](README.mbt.md) and [Simplified Chinese](README.zh-CN.md) in sync. Use `*_test.mbt` for public behavior and `*_wbtest.mbt` for package-private code.
@@ -34,10 +35,12 @@ moon check --deny-warn
 moon test --deny-warn
 moon test --target native --deny-warn
 moon run --deny-warn cmd/main
+moon run --deny-warn cmd/report
+moon run --deny-warn .github/scripts/examples.mbtx
 moon package --list
 ```
 
-Review the generated `.mbti` diff for public API changes. CI runs tests in debug and release mode, executes the demo and checks the package. The README test blocks run with the library tests.
+Review the generated `.mbti` diff for public API changes. CI tests debug and release builds, runs both examples and checks the package. The README test blocks run with the library tests. The examples script compares both guides and checks the quick start and report function against their sources. Both executables stay out of the published library.
 
 ## Coverage
 

@@ -38,6 +38,7 @@ jobs:
       - run: moon test --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --release --deny-warn
       - run: moon run --target ${{ matrix.target }} --deny-warn cmd/main
+      - run: moon run --target ${{ matrix.target }} --deny-warn cmd/report
 
   quality:
     name: Package and coverage
@@ -58,6 +59,7 @@ jobs:
         with:
           version: stable
       - run: moon fmt --check . .github/scripts/*.mbtx
+      - run: moon run --deny-warn .github/scripts/examples.mbtx
       - run: moon info && git diff --exit-code -- '*.mbti'
       - name: Measure line coverage
         run: |

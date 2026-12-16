@@ -1,5 +1,6 @@
 import {
   "openlepus/moonsh/dsl" @sh,
+  "moonbitlang/core/async/fs",
 }
 
 import {
