@@ -4,10 +4,12 @@ Use stable MoonBit on Linux. The default target is Wasm through `moonrun`. Nativ
 
 ## Development branches
 
-1. Record the outcome, acceptance criteria and dependencies in a Moonsh issue. Keep one change on one short-lived branch, for example `feat/plan-preview` or `fix/task-cleanup`. Reserve `release/*` for publishing.
+1. Record the outcome, acceptance criteria and dependencies in a Moonsh issue. Keep one change on one short-lived branch. Name it `<type>/<short-description>`, for example `feat/3-compose-tasks`, `fix/task-cleanup` or `ci/5-batch-releases`. Use lowercase letters and digits with single hyphens between words. An issue number can start the description.
 2. Fetch `origin/main` before branching. Check the working tree and the author email with `git status -sb` and `git config --get user.email`. Use `git config --local user.email` with your own verified address for a project-specific identity.
 3. Open a pull request into `main` and link the issue. Use [Conventional Commits](https://www.conventionalcommits.org/) for commits and the PR title. GitHub uses the title for the squash commit, so include `!` in the title for a breaking change.
 4. Keep the branch up to date, resolve review conversations and wait for **Required checks** on the latest revision. Squash and merge through the PR. Ordinary merges accumulate on `main` and run CI without publishing.
+
+Use a Conventional Commits type as the branch prefix. The accepted types are `feat`, `fix`, `perf`, `docs`, `test`, `refactor`, `build`, `chore`, `ci`, `style` and `revert`. The squash title determines the release impact. The branch name describes the work.
 
 ## Local checks
 
@@ -18,7 +20,6 @@ moon fmt . .github/scripts/*.mbtx
 moon check --deny-warn
 moon test --deny-warn
 moon test --target native --deny-warn
-moon test --deny-warn .github/scripts/release-pr.mbtx
 moon run --deny-warn examples/demo
 moon package --list
 ```
@@ -38,22 +39,21 @@ moon run --deny-warn .github/scripts/summary.mbtx
 
 ## Publish a batch
 
-1. When ready to ship, review the commits since the latest release tag. Create a short-lived branch such as `release/plan-composition` from the latest `origin/main` in this repository. Keep feature changes on their own PRs.
-2. Add the batch's release notes or migration guidance. Open a PR into `main` with a neutral title such as `chore(release): publish the plan composition batch`. Summarize the included issues and any compatibility changes. Leave `moon.mod` and the version tags to CI.
-3. Refresh the batch if more changes land. Once reviews and checks pass, squash and merge. Allow publication to finish before merging the next change.
-4. Verify the release tag, GitHub source archive and matching Mooncakes version. Delete the short-lived branch if GitHub has not already removed it.
+Maintainers choose when to ship a coherent set of changes. Review pending changes about every two weeks, or sooner for an urgent fix. There is no automatic schedule or minimum commit count. The [Check workflow](.github/workflows/check.yml) runs verification only, including when started manually.
 
-On a push to `main`, the workflow checks the merged PR's source repository, `release/` branch prefix, target branch and exact squash SHA. Only a matching merge that passes the main checks can publish. PR checks and manual workflow dispatches cannot publish. Re-running the original release push retains its eligibility.
+1. Open **Actions → Release → Run workflow** on `main`. Leave **Preview the version and release notes without publishing** checked (`dry_run=true`, the default). Review the selected SHA, the proposed version and the notes in the **Preview the batch** step. Previews skip tagging, GitHub publication and the Mooncakes environment.
+2. Once a maintainer decides to publish, confirm the same SHA is still at the tip of `main`. If it changed, preview again. Run **Release** on `main` with the preview checkbox cleared (`dry_run=false`). Each dispatch repeats the CI suite for its commit. The workflow stops if the branch has advanced before version calculation.
+3. Verify the GitHub release, tag, attached source archive and Mooncakes version. The [Release workflow](.github/workflows/release.yml) serializes runs. There is no release branch, release PR or manual version bump.
 
-[semantic-release](https://github.com/semantic-release/semantic-release) considers every squash commit since the last tag and selects the highest applicable version change. A neutral release PR adds no version bump by itself.
+[semantic-release](https://semantic-release.org/intro/) considers every squash commit since the last release tag and selects the highest applicable version change.
 
 | Example title | Release |
 | --- | --- |
 | `fix(plan): cancel queued commands after failure` | Patch |
 | `feat(script): support additional result types` | Minor |
 | `feat(script)!: change the default result type` | Major |
-| `docs: clarify argument boundaries` or `chore(release): publish the batch` | None |
+| `docs: clarify argument boundaries` | None |
 
 If the batch has no release-worthy commits, the workflow creates no version. Otherwise it stamps `moon.mod` in the runner checkout, builds a source archive and publishes the GitHub release. The version in a development checkout is a placeholder. Use the attached package or Mooncakes to obtain the versioned manifest.
 
-The Mooncakes job uses the same commit and tag. Only the `main` branch can use the `mooncakes` environment. If registry publication fails, rerun that job on the original commit. It checks whether the version already exists. Never move a published tag or commit a release bump to `main`.
+Only `main` can use the `mooncakes` environment. If registry publication fails, rerun the failed Mooncakes job from the original Release run. It checks the tag against the original SHA, verifies the public GitHub release and skips an already published version. Never move an existing tag.
