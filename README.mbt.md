@@ -9,112 +9,126 @@
 
 English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.zh-CN.md)
 
-**Moonsh is a task composition library for MoonBit.** Combine shell commands and ordinary MoonBit functions into reusable plans. Preview the work, run it in the foreground or start it in a task group. The same code works in a local script and in CI.
+**Moonsh lets you compose shell commands and MoonBit functions into a single plan.** For example, can you recover your documentation from last night's backup?
 
 ```moonbit nocheck
-let Step(pack) = sh <+ "tar -cf \{archive} -- \{files}"
-let Step(list) = sh <+ "tar -tf \{archive}"
-let Step(hash) = sh[write_checksum]
-let Step(verify) = sh <+ "sha256sum -c \{manifest}"
-let @sh.Run = sh[pack + (list & hash) + verify]
+let backup = archive_docs & hash_originals
+let restore = extract_backup + verify_files
+let @sh.Run = sh[backup + restore]
 ```
 
-Here `+` waits for a preceding step to succeed. Once the archive exists, `&` lets two independent readers list its contents and compute its checksum concurrently. Verification runs only after both finish.
+The archive and the checksums come from the same source files, so they can run together (`&`). Once both succeed, extract the backup and compare the restored files with the originals in order (`+`). A failed check stops the plan.
 
-Moonsh uses `moonbitlang/core/async/process` to launch programs directly. It supports Linux on **stable MoonBit** with Wasm via `moonrun` or Native. Browser targets cannot launch host processes. CI also checks LLVM compatibility on nightly.
+Moonsh runs programs directly through `moonbitlang/core/async/process`. Use stable MoonBit on Linux with Wasm via `moonrun` or Native. CI also checks LLVM on nightly. Browser targets cannot start host processes.
 
 ## Quick start
 
-Run these examples from the root of a `main` checkout with stable MoonBit on Linux. They use local sample data and may use features that have yet to reach Mooncakes.
+Run either example from a checkout of `main`. Both use local sample data. The source tree may include features that have yet to reach Mooncakes.
 
 ```sh
-moon run --deny-warn cmd/main
-moon run --deny-warn cmd/report
+moon run --deny-warn cmd/verify_backup
+moon run --deny-warn cmd/incident_report
 ```
 
-| Example | What it demonstrates | Programs on PATH |
-| --- | --- | --- |
-| [Documentation bundle](https://github.com/openlepus/moonsh/tree/main/cmd/main) | Preview and run a mixed plan. Create, inspect and verify an archive. | `tar`, `sha256sum` |
-| [Access log report](https://github.com/openlepus/moonsh/tree/main/cmd/report) | Launch three pipelines, collect their output and summarize the results. | `printf`, `cut`, `sort` |
+### Can we restore both documents from a backup?
 
-### Build and verify a documentation bundle
-
-The executable imports Moonsh as `@sh` and uses MoonBit's file API for temporary files. Its `moon.pkg` needs these entries.
+[Run the restore check](https://github.com/openlepus/moonsh/tree/main/cmd/verify_backup) with `tar` and `sha256sum` on your path. It creates `guide.md` and `release notes.md` in a temporary directory and simulates a backup and restore. A successful run ends with two matching checksums. A missing or changed file fails the last step. The example removes all temporary files on exit.
 
 ```text
-import {
-  "openlepus/moonsh" @sh,
-  "moonbitlang/core/async/fs",
-}
-
-pkgtype(kind: "executable")
+sequence
+  parallel
+    Back up both documents
+      $ tar -cf ../docs.tar -- <args>
+    Record original checksums [MoonBit]
+  sequence
+    Restore into an empty directory
+      $ tar -xf ../docs.tar
+    Compare restored files with the originals
+      $ sha256sum -c ../original.sha256
+guide.md: OK
+'release notes.md': OK
+Backup verified. Both restored documents match the originals.
 ```
 
-The example writes two files into a temporary directory. Each filename stays one argument, including `release notes.txt`. A MoonBit function captures the checksum with `Text` to keep the trailing newline, then writes the manifest directly.
+The preview names each step before any work begins. The MoonBit function writes checksums **from the originals**, so the last command checks the extracted documents against an independent record. Interpolating the file list keeps `release notes.md` in one argument.
+
+The [executable package](https://github.com/openlepus/moonsh/blob/main/cmd/verify_backup/moon.pkg) imports `"openlepus/moonsh" @sh`, `async/fs` and `async/stdio`. Use `using @sh {type Step, type Text}` in the source.
 
 ```moonbit nocheck
 ///|
-using @sh {type Step, type Text}
+fn restore_check(shell : @sh.Shell, root : String) -> @sh.Plan raise {
+  let source = shell.at(root + "/source")
+  let restored = shell.at(root + "/restored")
+  let files = ["guide.md", "release notes.md"]
 
-///|
-async fn demo(shell : @sh.Shell) -> Unit {
-  let dir = @fs.tmpdir(prefix="moonsh-bundle")
-  defer @fs.remove(dir, recursive=true)
-  let sh = shell.at(dir)
-  let files = ["guide.txt", "release notes.txt"]
-  @fs.write_text(dir + "/" + files[0], "Getting started\n")
-  @fs.write_text(dir + "/" + files[1], "What's new\n")
-
-  let archive = "docs bundle.tar"
-  let manifest = archive + ".sha256"
-  async fn write_checksum() -> Unit {
-    let Text(sum) = sh <+ "sha256sum -- \{archive}"
-    @fs.write_text(dir + "/" + manifest, sum)
+  async fn write_manifest(paths : Array[String]) -> Unit {
+    let Text(checksums) = source <+ "sha256sum -- \{paths}"
+    @fs.write_text(root + "/original.sha256", checksums)
   }
 
-  let Step(pack) = sh <+ "tar -cf \{archive} -- \{files}"
-  let Step(list) = sh <+ "tar -tf \{archive}"
-  let Step(hash) = sh[write_checksum]
-  let Step(verify) = sh <+ "sha256sum -c \{manifest}"
-  let plan = pack + (list & hash) + verify
-  println(plan.preview())
-  let @sh.Run = sh[plan]
-}
-
-///|
-async fn main {
-  @sh.script <| demo
+  let Step(archive_docs) = source.stage("Back up both documents") <+
+    "tar -cf ../docs.tar -- \{files}"
+  let hash_originals = @sh.action(
+    "Record original checksums", write_manifest, files,
+  )
+  let Step(extract_backup) = restored.stage("Restore into an empty directory") <+
+    "tar -xf ../docs.tar"
+  let Step(verify_files) = restored.stage(
+    "Compare restored files with the originals",
+  ) <+
+    "sha256sum -c ../original.sha256"
+  (archive_docs & hash_originals) + (extract_backup + verify_files)
 }
 ```
 
-The preview shows `<arg>` for the archive and `<args>` for the file list. The run prints both filenames and the checksum result. A missing file or checksum mismatch fails the script. Deferred cleanup runs on success and failure.
+### Which endpoint should we investigate first?
 
-### Query an access log in parallel
+[Run the incident report](https://github.com/openlepus/moonsh/tree/main/cmd/incident_report) with `printf`, `cut`, `sort` and `wc`. Seven requests arrive in one minute. One client retries checkout, and a request for a missing icon returns 404. The report counts each 5xx response, counts each affected client once and identifies the route with the most failures.
 
-The second example imports `using @sh {type Job, wait}`. Each row is a tab-separated client, route and HTTP status. Start all three commands before the first wait. Each `Job` captures the output of its entire pipeline.
+```text
+HTTP 5xx responses    4 of 7
+Affected clients      3
+Check first           /api/checkout
+Failures on route     3
+Clients on route      2
+```
+
+Start with `/api/checkout`. It accounts for three of the four server errors and affects two clients. The 404 does not count. If there are no 5xx responses, the report says so and skips the pipelines.
+
+Each sample row contains a time, client, route and status separated by tabs. The example imports `using @sh {type Job, wait}`. MoonBit selects the failed requests. Three jobs then collect the sorted routes, count affected clients and list distinct client–route pairs. They all start before the first `wait`. The sample fits in an argument list. For large logs, stream from a file.
 
 ```moonbit nocheck
 ///|
-async fn report(sh : @sh.Shell, rows : Array[String]) -> String {
-  // Each row is one argument. Launch all three queries before waiting.
+async fn incident_report(shell : @sh.Shell, rows : Array[String]) -> String {
+  let failures = rows.filter(is_server_error)
+  if failures.is_empty() {
+    return "No HTTP 5xx responses. Requests checked = \{rows.length()}"
+  }
+
+  // Keep retries in the request count, but count each affected client once.
+  let sh = shell.env({ "LC_ALL": "C" })
   let format = "%s\n"
-  let Job(clients) = sh <+ "printf \{format} \{rows} | cut -f1 | sort -u"
-  let Job(routes) = sh <+ "printf \{format} \{rows} | cut -f2 | sort -u"
-  let Job(statuses) = sh <+ "printf \{format} \{rows} | cut -f3"
-  let users = (wait <| clients).split("\n").count_if(s => !s.is_empty())
-  let paths = (wait <| routes).split("\n").count_if(s => !s.is_empty())
-  let errors = (wait <| statuses).split("\n").count_if(s => s.has_prefix("5"))
-  "requests=\{rows.length()} clients=\{users} routes=\{paths} server_errors=\{errors}"
+  let Job(failed_routes) = sh <+ "printf \{format} \{failures} | cut -f3 | sort"
+  let Job(affected_clients) = sh <+
+    "printf \{format} \{failures} | cut -f2 | sort -u | wc -l"
+  let Job(clients_by_route) = sh <+
+    "printf \{format} \{failures} | cut -f2,3 | sort -u"
+
+  let (endpoint, peak) = most_frequent_failure(wait <| failed_routes)
+  let affected = (wait <| affected_clients).trim()
+  let pairs = wait <| clients_by_route
+  let impacted = pairs
+    .split("\n")
+    .count_if(pair => pair.has_suffix("\t\{endpoint}"))
+  (
+    $|HTTP 5xx responses    \{failures.length()} of \{rows.length()}
+    $|Affected clients      \{affected}
+    $|Check first           \{endpoint}
+    $|Failures on route     \{peak}
+    $|Clients on route      \{impacted}
+  )
 }
 ```
-
-The bundled six requests produce this report.
-
-```text
-requests=6 clients=3 routes=4 server_errors=2
-```
-
-This example passes a small sample as arguments. For a large log, pass its path to the tools and stream the data. Both examples use ordinary MoonBit and can also run in `.mbtx` scripts with the appropriate imports and an `async fn main` entry point.
 
 ## Choose the result
 
@@ -122,15 +136,15 @@ The left-hand pattern selects a result. Commands, named functions and plans shar
 
 | Intent | Command | Named function | Plan |
 | --- | --- | --- | --- |
-| Describe work | `let Step(p) = sh <+ "tar -tf \{archive}"` | `let Step(p) = sh[write_checksum]` | `let Step(p) = sh[plan]` |
-| Run and wait | `let @sh.Run = sh <+ "tar -tf \{archive}"` | `let @sh.Run = sh[write_checksum]` | `let @sh.Run = sh[plan]` |
-| Start a task | `let Spawn(t) = sh <+ "tar -tf \{archive}"` | `let Spawn(t) = sh[write_checksum]` | `let Spawn(t) = sh[plan]` |
+| Describe work | `let Step(p) = sh <+ "tar -tf \{archive}"` | `let Step(p) = sh[verify_guide]` | `let Step(p) = sh[plan]` |
+| Run and wait | `let @sh.Run = sh <+ "tar -tf \{archive}"` | `let @sh.Run = sh[verify_guide]` | `let @sh.Run = sh[plan]` |
+| Start a task | `let Spawn(t) = sh <+ "tar -tf \{archive}"` | `let Spawn(t) = sh[verify_guide]` | `let Spawn(t) = sh[plan]` |
 
 `Step` stores a description. A preview never starts a command or calls a named action. Each run executes the plan again. A second `wait <| t` observes the same task. The script joins outstanding tasks even when you drop the handle. A failed task cancels siblings.
 
-Use a named `async () -> Unit` function for `sh[write_checksum]`. It can capture local values or run other commands. Evaluate pure inputs while constructing a plan and keep effects inside the function. A plan that captures a live receiver must finish inside its script scope. Plans containing only independent commands can outlive the scope.
+Use a named `async () -> Unit` function for `sh[verify_guide]`. It can capture local values or run other commands. Evaluate pure inputs while constructing a plan and keep effects inside the function. A plan that captures a live receiver must finish inside its script scope. Plans containing only independent commands can outlive the scope.
 
-Use `@sh.seq(steps)` and `@sh.par(steps)` for dynamic lists. Both copy the list at construction. The default job limit is two per submitted plan. Set it with `@sh.script(demo, jobs=4)` or `plan.run(jobs=4)`. A separate `Spawn` starts its own run. To enforce one budget, compose the tasks first and submit the entire plan.
+Use `@sh.seq(steps)` and `@sh.par(steps)` for dynamic lists. Both copy the list at construction. The default job limit is two per submitted plan. Set it with `@sh.script(verify_backup, jobs=4)` or `plan.run(jobs=4)`. A separate `Spawn` starts its own run. To enforce one budget, compose the tasks first and submit the entire plan.
 
 ### Wait for a task
 
@@ -152,7 +166,7 @@ async test "extract a route while checking the request status" {
 
 `Await` binds a `String?`. A `Job` yields `Some(text)`, including `Some("")` for empty output. A `Spawn` yields `None`. To get the original `String` or `Unit` directly, use `wait <| task`.
 
-`Await` works with indexed inputs. Applied to `sh[plan]` or `sh[build]`, it runs the work like `Run` and yields `None`. For direct command capture with `sh <+ "…"`, use `Line` or `Text`.
+`Await` works with indexed inputs. Applied to `sh[plan]` or `sh[verify_guide]`, it runs the work like `Run` and yields `None`. For direct command capture with `sh <+ "…"`, use `Line` or `Text`.
 
 ### Command results
 
@@ -172,7 +186,7 @@ Choose the mode explicitly. An untyped wildcard cannot select a result. Use `wai
 
 ## Labelled stages
 
-Give a command a name with `sh.stage("Copy guide")` inside a script. For a synchronous helper, use `ctx["Prepare"]` on a context created by `@sh.context()`. Both produce the same `@sh.Plan` and compose directly with MoonBit actions. Labels appear in previews and failure messages.
+Give a command a name with `sh.stage("Copy the user guide")` inside a script. For a synchronous helper, use `ctx["Create distribution directory"]` on a context created by `@sh.context()`. Both produce the same `@sh.Plan` and compose directly with MoonBit actions. Labels appear in previews and failure messages.
 
 ```mbt check
 ///|
@@ -182,24 +196,28 @@ async test "stage a document and verify its contents in MoonBit" {
   let ctx = @sh.context().at(dir)
   let name = "user guide.md"
   @fs.write_text(dir + "/" + name, "# Guide\n")
-  let prepare : @sh.Plan = ctx["Prepare"] <+ "mkdir -p dist"
-  async fn verify() -> Unit {
+  let create_dist : @sh.Plan = ctx["Create distribution directory"] <+
+    "mkdir -p dist"
+  async fn verify_guide() -> Unit {
     assert_eq(@fs.read_text(dir + "/dist/" + name), "# Guide\n")
   }
 
-  async fn stage(shell : @sh.Shell) -> Unit {
+  async fn stage_user_guide(shell : @sh.Shell) -> Unit {
     let sh = shell.at(dir)
-    let copy : @sh.Plan = sh.stage("Copy guide") <+ "cp -- \{name} dist/"
-    let @sh.Step(check) = sh[verify]
-    let plan = prepare + copy + check
-    assert_true(plan.preview().contains("Copy guide"))
-    assert_false(plan.preview().contains(name))
+    let copy_guide : @sh.Plan = sh.stage("Copy the user guide") <+
+      "cp -- \{name} dist/"
+    let @sh.Step(check_contents) = sh[verify_guide]
+    let stage_for_distribution = create_dist + copy_guide + check_contents
+    assert_true(
+      stage_for_distribution.preview().contains("Copy the user guide"),
+    )
+    assert_false(stage_for_distribution.preview().contains(name))
     assert_false(@fs.exists(dir + "/dist"))
-    let @sh.Spawn(job) = sh[plan]
-    @sh.wait(job)
+    let @sh.Spawn(staging) = sh[stage_for_distribution]
+    let @sh.Await(_) = sh[staging]
   }
 
-  @sh.script(stage)
+  @sh.script(stage_user_guide)
 }
 ```
 
@@ -255,13 +273,18 @@ async test "check a list of deliverables under a shared deadline" {
   defer @fs.remove(dir, recursive=true)
   let ctx = @sh.context().at(dir)
   let checks : Array[@sh.Plan] = []
-  for file in ["guide.md", "notes.md", "index.md"] {
+  for
+    (file, label) in [
+      ("guide.md", "Check the user guide"),
+      ("notes.md", "Check release notes"),
+      ("index.md", "Check the documentation index"),
+    ] {
     @fs.write_text(dir + "/" + file, "# Documentation\n")
-    checks.push(ctx["Nonempty file"] <+ "test -s \{file}")
+    checks.push(ctx[label] <+ "test -s \{file}")
   }
-  let plan = @sh.par(checks).within(3000)
-  assert_true(plan.preview().contains("test -s <arg>"))
-  plan.run(jobs=2)
+  let validate_docs = @sh.par(checks).within(3000)
+  assert_true(validate_docs.preview().contains("test -s <arg>"))
+  validate_docs.run(jobs=2)
 }
 ```
 
@@ -278,10 +301,10 @@ Moonsh uses the compiler's `<+` interpolation callbacks. Bind each template imme
 Use the same executable locally and in a [workflow step](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idsteps). After checkout and stable MoonBit setup, these steps run both examples from the current checkout.
 
 ```yaml
-- name: Verify a documentation bundle
-  run: moon run --deny-warn cmd/main
-- name: Summarize a sample access log
-  run: moon run --deny-warn cmd/report
+- name: Restore and verify a documentation backup
+  run: moon run --deny-warn cmd/verify_backup
+- name: Locate the route with the most HTTP 5xx responses
+  run: moon run --deny-warn cmd/incident_report
 ```
 
 In your own project, give the step the path to your automation package or `.mbtx` file. Let errors propagate so the runner can mark the step failed. Keep the runner matrix, permissions, secrets and release environments in Actions. Use Moonsh for dependencies and concurrency inside a job. Use separate steps when you need individual status checks.
@@ -293,7 +316,7 @@ These choices were checked with stable `moon 0.1.20261207`. Revisit them when a 
 | Current choice | Reason | Revisit when MoonBit supports |
 | --- | --- | --- |
 | `sh <+ "echo \{value}"` | The writer receives literal text and typed values separately. Ordinary string interpolation inside `[]` would lose argument boundaries. | Typed template literals in argument position that preserve each interpolation |
-| `sh[write_checksum]` and `sh[plan]` | Bare function types cannot implement a custom trait directly. MoonBit can implicitly wrap a function in a single-field struct, letting one index accept either input. | Trait implementations for function types or typed index overloads |
+| `sh[verify_guide]` and `sh[plan]` | Bare function types cannot implement a custom trait directly. MoonBit can implicitly wrap a function in a single-field struct, letting one index accept either input. | Trait implementations for function types or typed index overloads |
 | `sh.stage("label")` | The shell's index accepts functions and plans. A context can use `ctx["label"]` because it only constructs descriptions. | An additional index overload for string labels on the same receiver |
 | `let @sh.Run`, `wait <\| task` | Importing an enum type alone does not bring its constructor into scope. `await` is reserved. | Constructor imports or a native task-wait expression |
 | `a + (b & c)`, `seq(steps)` | Mixed operators need explicit grouping under strict warnings. Lists handle arbitrary numbers of steps. | Unambiguous operator mixing or user-defined variadic arguments |

@@ -39,20 +39,21 @@ async fn main {
       fail("README example \{i + 1} differs between languages")
     }
   }
-  let main = @fs.read_text("cmd/main/main.mbt").trim()
-  guard en.contains("```moonbit nocheck\n\{main}") else {
-    fail("Update the README quick start from cmd/main/main.mbt")
-  }
-  let source = @fs.read_text("cmd/report/main.mbt")
-  for part in source.split("///|") {
-    let code = part.trim()
-    if code.has_prefix("async fn report(") &&
-      en.contains("```moonbit nocheck\n///|\n\{code}") {
-      println(
-        "Verified \{en.length()} bilingual samples and both example programs",
-      )
-      return
+  for
+    (path, signature) in [
+      ("cmd/verify_backup/main.mbt", "fn restore_check("),
+      ("cmd/incident_report/main.mbt", "async fn incident_report("),
+    ] {
+    let source = @fs.read_text(path)
+    let mut matched = false
+    for part in source.split("///|") {
+      let code = part.trim()
+      if code.has_prefix(signature) {
+        matched = en.contains("```moonbit nocheck\n///|\n\{code}")
+        break
+      }
     }
+    guard matched else { fail("Update the README example from \{path}") }
   }
-  fail("Update the README report function from cmd/report/main.mbt")
+  println("Verified \{en.length()} bilingual samples and both example programs")
 }

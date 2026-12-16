@@ -37,8 +37,10 @@ jobs:
       - run: moon check --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --release --deny-warn
-      - run: moon run --target ${{ matrix.target }} --deny-warn cmd/main
-      - run: moon run --target ${{ matrix.target }} --deny-warn cmd/report
+      - name: Restore and verify a documentation backup
+        run: moon run --target ${{ matrix.target }} --deny-warn cmd/verify_backup
+      - name: Locate the route with the most HTTP 5xx responses
+        run: moon run --target ${{ matrix.target }} --deny-warn cmd/incident_report
 
   quality:
     name: Package and coverage
