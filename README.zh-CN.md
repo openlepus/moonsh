@@ -9,18 +9,34 @@
 
 [English](https://github.com/openlepus/moonsh/blob/main/README.mbt.md) · 简体中文
 
-**Moonsh 是一个用于组合任务的 MoonBit 库。** 用普通 MoonBit 语法就能把命令、具名异步函数和可复用的计划组合起来。
+**Moonsh 是嵌入 MoonBit 的可组合 Shell DSL。** 它的目标是让你用同一种方式编排命令、管道和 MoonBit 函数。条件判断和数据处理直接用 MoonBit 编写，整套流程可以在本地和 CI 中复用。
+
+- **组合并复用计划。** 把步骤串行或并行组合成计划。计划可以在执行前预览，也可以作为一个步骤加入另一个计划。
+- **保留参数边界。** 插入的文件名即使包含空格或竖线，仍然是一个参数。只有模板里的管道符才会连接进程。
+- **控制执行方式。** 实时显示输出或捕获结果供后续处理。可以限制并发数、设置超时，按需等待后台任务完成。
+
+## 功能演示 · 快速检查与完整检查
 
 ```moonbit nocheck
 ///|
 using @sh {type Step}
 
 ///|
+async fn report_success() -> Unit {
+  @stdio.stdout.text.write("All requested checks passed.\n")
+}
+
+///|
 async fn check_project(sh : @sh.Shell) -> Unit {
   let Step(format) = sh <+ "moon fmt --check"
   let Step(types) = sh <+ "moon check --deny-warn"
   let Step(tests) = sh <+ "moon test --deny-warn"
-  let @sh.Run = sh[(format & types) + tests]
+  let Step(report) = sh[report_success]
+
+  let quick = format & types
+  let full = quick + tests
+  let checks = if @env.args().contains("--quick") { quick } else { full }
+  let @sh.Run = sh[checks + report]
 }
 
 ///|
@@ -29,7 +45,7 @@ async fn main {
 }
 ```
 
-用 `&` 并行执行独立步骤，用 `+` 让下一步等待前一步成功。上面的程序会同时检查格式和类型，等两项都通过后才运行测试。
+`Step` 只描述任务。`quick` 并行检查格式和类型（`&`），`full` 复用 `quick`，等两项检查都通过后再运行测试（`+`）。最后的 MoonBit 函数 `report_success` 只在所选计划成功后执行。
 
 ## 快速上手
 
@@ -39,13 +55,15 @@ async fn main {
 
 ```text
 import {
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
   "openlepus/moonsh" @sh,
 }
 
 pkgtype(kind: "executable")
 ```
 
-在模块根目录执行 `moon run cmd/checks`。GitHub Actions 检出代码并安装 MoonBit 后，也可以在工作流步骤里执行同一条命令。
+在模块根目录执行 `moon run cmd/checks -- --quick` 检查格式和类型。执行 `moon run cmd/checks` 还会运行测试。GitHub Actions 检出代码并安装 MoonBit 后，也可以执行同一条命令。
 
 ## 选择执行方式
 

@@ -9,18 +9,34 @@
 
 English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.zh-CN.md)
 
-**Moonsh is a task composition library for MoonBit.** Combine commands, named async functions and reusable plans in ordinary MoonBit source.
+**Moonsh is a composable shell DSL embedded in MoonBit.** Its goal is to let you compose commands, pipelines and MoonBit functions the same way. Write conditions and data processing in ordinary MoonBit, then reuse the workflow locally and in CI.
+
+- **Build reusable plans.** Combine steps in sequence or in parallel. Preview a plan before running it, or use it as a step in another plan.
+- **Preserve argument boundaries.** Pass a filename containing spaces or a pipe as one argument. Interpolated data stays separate from pipeline syntax.
+- **Control execution.** Stream output or capture it for processing. Limit concurrency, set deadlines and wait for background tasks.
+
+## Demo · Quick and full checks
 
 ```moonbit nocheck
 ///|
 using @sh {type Step}
 
 ///|
+async fn report_success() -> Unit {
+  @stdio.stdout.text.write("All requested checks passed.\n")
+}
+
+///|
 async fn check_project(sh : @sh.Shell) -> Unit {
   let Step(format) = sh <+ "moon fmt --check"
   let Step(types) = sh <+ "moon check --deny-warn"
   let Step(tests) = sh <+ "moon test --deny-warn"
-  let @sh.Run = sh[(format & types) + tests]
+  let Step(report) = sh[report_success]
+
+  let quick = format & types
+  let full = quick + tests
+  let checks = if @env.args().contains("--quick") { quick } else { full }
+  let @sh.Run = sh[checks + report]
 }
 
 ///|
@@ -29,7 +45,7 @@ async fn main {
 }
 ```
 
-`&` runs independent steps in parallel. `+` starts the next step only after the previous one succeeds. Here the tests wait for both checks to pass.
+`Step` describes work without starting it. `quick` checks formatting and types in parallel (`&`). `full` reuses `quick` and runs tests only if both checks pass (`+`). The MoonBit function `report_success` runs only when the selected plan succeeds.
 
 ## Quick start
 
@@ -39,13 +55,15 @@ Save the program above as `cmd/checks/main.mbt` and create `cmd/checks/moon.pkg`
 
 ```text
 import {
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
   "openlepus/moonsh" @sh,
 }
 
 pkgtype(kind: "executable")
 ```
 
-Run `moon run cmd/checks` from the module root. The same command works in a GitHub Actions step after checkout and MoonBit setup.
+From the module root, run `moon run cmd/checks -- --quick` for formatting and type checks. Run `moon run cmd/checks` to include tests. Use the same command in GitHub Actions after checkout and MoonBit setup.
 
 ## Choose how to run
 
