@@ -65,13 +65,15 @@ Maintainers choose when to ship a coherent set of changes. Review pending change
 
 [semantic-release](https://semantic-release.org/intro/) considers every squash commit since the last release tag and selects the highest applicable version change.
 
+GitHub and Mooncakes use the same version. While [Mooncakes accepts only 0.x releases](https://www.moonbitlang.cn/updates/2026/11/05/index/), both features and breaking changes increment the minor version. Keep marking breaking changes with `!` or a `BREAKING CHANGE` footer so readers can identify them in the release notes. Preview and publication reject an unsupported version before creating a tag.
+
 | Example title | Release |
 | --- | --- |
 | `fix(plan): cancel queued commands after failure` | Patch |
 | `feat(script): support additional result types` | Minor |
-| `feat(script)!: change the default result type` | Major |
+| `feat(script)!: change the default result type` | Minor, listed as breaking |
 | `docs: clarify argument boundaries` | None |
 
 If the batch has no release-worthy commits, the workflow creates no version. Otherwise it stamps `moon.mod` in the runner checkout, builds a source archive and publishes the GitHub release. The version in a development checkout is a placeholder. Use the attached package or Mooncakes to obtain the versioned manifest.
 
-Only `main` can use the `mooncakes` environment. If registry publication fails, rerun the failed Mooncakes job from the original Release run. It checks the tag against the original SHA, verifies the public GitHub release and skips an already published version. Never move an existing tag.
+Only `main` can use the `mooncakes` environment. For a transient registry failure, rerun the failed Mooncakes job from the original Release run. It checks the tag against the original SHA, verifies the public GitHub release and skips an already published version. Never move an existing tag.
