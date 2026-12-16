@@ -9,65 +9,48 @@
 
 English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.zh-CN.md)
 
-**Moonsh is a composable shell DSL embedded in MoonBit.** Its goal is to let you compose commands, pipelines and MoonBit functions the same way. Write conditions and data processing in ordinary MoonBit, then reuse the workflow locally and in CI.
+**Moonsh is a composable shell DSL for MoonBit.** Combine commands, pipelines and MoonBit functions into reusable plans for local builds and CI.
 
-- **Build reusable plans.** Combine steps in sequence or in parallel. Preview a plan before running it, or use it as a step in another plan.
-- **Preserve argument boundaries.** Pass a filename containing spaces or a pipe as one argument. Interpolated data stays separate from pipeline syntax.
-- **Control execution.** Stream output or capture it for processing. Limit concurrency, set deadlines and wait for background tasks.
-
-## Demo · Quick and full checks
+## Build first, then run tests and generate docs in parallel
 
 ```moonbit nocheck
 ///|
 using @sh {type Step}
 
 ///|
-async fn report_success() -> Unit {
-  @stdio.stdout.text.write("All requested checks passed.\n")
-}
+async fn build(sh : @sh.Shell) -> Unit {
+  let Step(compile) = sh <+ "moon build"
+  let Step(tests) = sh <+ "moon test"
+  let Step(docs) = sh <+ "moon doc"
 
-///|
-async fn check_project(sh : @sh.Shell) -> Unit {
-  let Step(format) = sh <+ "moon fmt --check"
-  let Step(types) = sh <+ "moon check --deny-warn"
-  let Step(tests) = sh <+ "moon test --deny-warn"
-  let Step(report) = sh[report_success]
-
-  let quick = format & types
-  let full = quick + tests
-  let checks = if @env.args().contains("--quick") { quick } else { full }
-  let @sh.Run = sh[checks + report]
+  let @sh.Run = sh[compile + (tests & docs)]
 }
 
 ///|
 async fn main {
-  @sh.script <| check_project
+  @sh.script <| build
 }
 ```
 
-`Step` describes work without starting it. `quick` checks formatting and types in parallel (`&`). `full` reuses `quick` and runs tests only if both checks pass (`+`). The MoonBit function `report_success` runs only when the selected plan succeeds.
+`Step` defines each task without starting it. `@sh.Run` executes the plan. Here, `+` makes the parallel group (`&`) wait for a successful build. If the build fails, Moonsh skips both tests and documentation.
 
 ## Quick start
 
-Use stable MoonBit on Linux with Wasm via `moonrun` or Native. To try the latest API, use a checkout of Moonsh on `main`. In a separate module, `moon add openlepus/moonsh` installs the published version, which may lag behind this guide.
-
-Save the program above as `cmd/checks/main.mbt` and create `cmd/checks/moon.pkg` alongside it.
+In a MoonBit project on Linux, run `moon add openlepus/moonsh` with the stable toolchain. Save the code above as `cmd/checks/main.mbt` and create `cmd/checks/moon.pkg` alongside it.
 
 ```text
 import {
-  "moonbitlang/core/async/stdio",
-  "moonbitlang/core/env",
   "openlepus/moonsh" @sh,
 }
 
 pkgtype(kind: "executable")
 ```
 
-From the module root, run `moon run cmd/checks -- --quick` for formatting and type checks. Run `moon run cmd/checks` to include tests. Use the same command in GitHub Actions after checkout and MoonBit setup.
+Run `moon run cmd/checks` from the module root. You can use the same command in GitHub Actions after checkout and MoonBit setup. Moonsh supports Wasm via `moonrun` and Native.
 
 ## Choose how to run
 
-Use `sh <+ "…"` for commands, `sh[build]` for a named `async () -> Unit` function and `sh[plan]` for a composed plan. The pattern on the left selects the result. `Step`, `@sh.Run` and `Spawn` work with all three inputs. Only commands support `Job`, `Line`, `Text` and `Cmd`. Import the names you use, for example `using @sh {type Step, type Job, type Await, wait}`.
+Use `sh <+ "…"` for commands, `sh[verify]` for a named `async () -> Unit` function and `sh[plan]` for a composed plan. The pattern on the left selects the result. `Step`, `@sh.Run` and `Spawn` work with all three inputs. Only commands support `Job`, `Line`, `Text` and `Cmd`. Import the names you use, for example `using @sh {type Step, type Job, type Await, wait}`.
 
 | Pattern | Effect |
 | --- | --- |

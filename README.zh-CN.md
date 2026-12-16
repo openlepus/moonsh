@@ -9,65 +9,48 @@
 
 [English](https://github.com/openlepus/moonsh/blob/main/README.mbt.md) · 简体中文
 
-**Moonsh 是嵌入 MoonBit 的可组合 Shell DSL。** 它的目标是让你用同一种方式编排命令、管道和 MoonBit 函数。条件判断和数据处理直接用 MoonBit 编写，整套流程可以在本地和 CI 中复用。
+**Moonsh 是嵌入 MoonBit 的可组合 Shell DSL。** 把命令、管道和 MoonBit 函数组合成可复用的计划，在本地和 CI 中运行。
 
-- **组合并复用计划。** 把步骤串行或并行组合成计划。计划可以在执行前预览，也可以作为一个步骤加入另一个计划。
-- **保留参数边界。** 插入的文件名即使包含空格或竖线，仍然是一个参数。只有模板里的管道符才会连接进程。
-- **控制执行方式。** 实时显示输出或捕获结果供后续处理。可以限制并发数、设置超时，按需等待后台任务完成。
-
-## 功能演示 · 快速检查与完整检查
+## 编译成功后，并行执行测试和文档生成
 
 ```moonbit nocheck
 ///|
 using @sh {type Step}
 
 ///|
-async fn report_success() -> Unit {
-  @stdio.stdout.text.write("All requested checks passed.\n")
-}
+async fn build(sh : @sh.Shell) -> Unit {
+  let Step(compile) = sh <+ "moon build"
+  let Step(tests) = sh <+ "moon test"
+  let Step(docs) = sh <+ "moon doc"
 
-///|
-async fn check_project(sh : @sh.Shell) -> Unit {
-  let Step(format) = sh <+ "moon fmt --check"
-  let Step(types) = sh <+ "moon check --deny-warn"
-  let Step(tests) = sh <+ "moon test --deny-warn"
-  let Step(report) = sh[report_success]
-
-  let quick = format & types
-  let full = quick + tests
-  let checks = if @env.args().contains("--quick") { quick } else { full }
-  let @sh.Run = sh[checks + report]
+  let @sh.Run = sh[compile + (tests & docs)]
 }
 
 ///|
 async fn main {
-  @sh.script <| check_project
+  @sh.script <| build
 }
 ```
 
-`Step` 只描述任务。`quick` 并行检查格式和类型（`&`），`full` 复用 `quick`，等两项检查都通过后再运行测试（`+`）。最后的 MoonBit 函数 `report_success` 只在所选计划成功后执行。
+`Step` 只定义任务，直到 `@sh.Run` 才开始执行。这里用 `+` 指定先后顺序，用 `&` 组合并行任务。编译失败时，Moonsh 会跳过测试和文档生成。
 
 ## 快速上手
 
-在 Linux 上使用 MoonBit 稳定版，支持通过 `moonrun` 运行 Wasm，也支持 Native。可以在 Moonsh 仓库的 `main` 分支试用最新 API。在其他模块中，用 `moon add openlepus/moonsh` 安装已发布的版本。该版本可能还不包含本文介绍的全部功能。
-
-将上面的代码放在模块的 `cmd/checks/main.mbt` 中，在同一目录创建 `moon.pkg`。
+在 Linux 上使用稳定版 MoonBit，在项目根目录执行 `moon add openlepus/moonsh`。将上面的代码保存为 `cmd/checks/main.mbt`，在同一目录创建 `moon.pkg`。
 
 ```text
 import {
-  "moonbitlang/core/async/stdio",
-  "moonbitlang/core/env",
   "openlepus/moonsh" @sh,
 }
 
 pkgtype(kind: "executable")
 ```
 
-在模块根目录执行 `moon run cmd/checks -- --quick` 检查格式和类型。执行 `moon run cmd/checks` 还会运行测试。GitHub Actions 检出代码并安装 MoonBit 后，也可以执行同一条命令。
+在模块根目录运行 `moon run cmd/checks`。GitHub Actions 检出代码并安装 MoonBit 后，也可以执行同一条命令。Moonsh 支持通过 `moonrun` 运行 Wasm，也支持 Native。
 
 ## 选择执行方式
 
-命令写成 `sh <+ "…"`，类型为 `async () -> Unit` 的具名函数写成 `sh[build]`，组合好的计划写成 `sh[plan]`。等号左侧的模式决定执行方式和返回值。三种输入都支持 `Step`、`@sh.Run` 和 `Spawn`。`Job`、`Line`、`Text` 和 `Cmd` 只适用于命令。按需导入名称，例如 `using @sh {type Step, type Job, type Await, wait}`。
+命令写成 `sh <+ "…"`，类型为 `async () -> Unit` 的具名函数写成 `sh[verify]`，组合好的计划写成 `sh[plan]`。等号左侧的模式决定执行方式和返回值。三种输入都支持 `Step`、`@sh.Run` 和 `Spawn`。`Job`、`Line`、`Text` 和 `Cmd` 只适用于命令。按需导入名称，例如 `using @sh {type Step, type Job, type Await, wait}`。
 
 | 写法 | 效果 |
 | --- | --- |
