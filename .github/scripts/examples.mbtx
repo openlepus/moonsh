@@ -5,7 +5,7 @@ import {
 ----
 
 ///|
-/// Both guides use triple backticks at the start of a line.
+/// The guides use triple backticks at the start of a line.
 fn examples(guide : String) -> Array[String] raise {
   let blocks = []
   let lines = []
@@ -28,32 +28,56 @@ fn examples(guide : String) -> Array[String] raise {
 }
 
 ///|
-async fn main {
-  let en = examples(@fs.read_text("README.mbt.md"))
-  let zh = examples(@fs.read_text("README.zh-CN.md"))
-  guard en.length() == zh.length() else {
-    fail("The English and Chinese guides have different numbers of examples")
+fn paired_examples(
+  en : String,
+  zh : String,
+  path : String,
+) -> Array[String] raise {
+  let blocks = examples(en)
+  let translated = examples(zh)
+  guard blocks.length() == translated.length() else {
+    fail("Different numbers of code blocks in the two guides under \{path}")
   }
-  for i, block in en {
-    guard block == zh[i] else {
-      fail("README example \{i + 1} differs between languages")
+  for i, block in blocks {
+    guard block == translated[i] else {
+      fail("Code block \{i + 1} differs between languages under \{path}")
     }
   }
+  blocks
+}
+
+///|
+async fn main {
+  let en = @fs.read_text("README.mbt.md")
+  let zh = @fs.read_text("README.zh-CN.md")
+  let root = paired_examples(en, zh, ".")
   for
-    (path, signature) in [
-      ("cmd/verify_backup/main.mbt", "fn restore_check("),
-      ("cmd/incident_report/main.mbt", "async fn incident_report("),
+    (dir, signature) in [
+      ("cmd/verify_backup", "fn restore_check("),
+      ("cmd/incident_report", "async fn incident_report("),
     ] {
+    guard en.contains("/\{dir}/README.md)") &&
+      zh.contains("/\{dir}/README.zh-CN.md)") else {
+      fail("Link to both translations of \{dir} from the root guides")
+    }
+    let blocks = paired_examples(
+      @fs.read_text(dir + "/README.md"),
+      @fs.read_text(dir + "/README.zh-CN.md"),
+      dir,
+    )
+    let path = dir + "/main.mbt"
     let source = @fs.read_text(path)
     let mut matched = false
     for part in source.split("///|") {
       let code = part.trim()
       if code.has_prefix(signature) {
-        matched = en.contains("```moonbit nocheck\n///|\n\{code}")
+        matched = blocks.contains("```moonbit nocheck\n///|\n\{code}")
         break
       }
     }
-    guard matched else { fail("Update the README example from \{path}") }
+    guard matched else { fail("Update the guides in \{dir} from \{path}") }
   }
-  println("Verified \{en.length()} bilingual samples and both example programs")
+  println(
+    "Verified \{root.length()} quick start blocks and both bilingual example guides",
+  )
 }
