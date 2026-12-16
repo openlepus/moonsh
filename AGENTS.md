@@ -4,7 +4,7 @@ Read [the API guide](README.mbt.md) and [the contribution guide](CONTRIBUTING.md
 
 Changes accumulate on `main`. Merging a PR runs CI only. Use the [on-demand Release workflow](CONTRIBUTING.md#publish-a-batch) on `main` when a maintainer requests a preview or release. Keep dry run enabled for previews. Only disable it with explicit authorization to publish. Leave version calculation, tags and publication to the workflow.
 
-Use stable MoonBit on Linux. Keep nightly confined to the LLVM compatibility job. Use `.mbtx` for MoonBit automation. The root package is the public library. Its black-box tests live in `*_test.mbt`. Keep the quick start and `examples/demo/main.mbt` in sync.
+Use stable MoonBit on Linux. Keep nightly confined to the LLVM compatibility job. Use `.mbtx` for MoonBit automation. The root package provides the process and plan APIs. The `dsl/` subpackage adds the composable receiver. Put black-box tests in `*_test.mbt` alongside the package they exercise. Keep the English and Simplified Chinese quick starts in sync with `cmd/main/main.mbt`.
 
 Preserve argument boundaries, lazy plans, shared job limits and cancellation cleanup. Keep user-supplied arguments out of previews and stage diagnostics. Cover behavior changes with assertions in black-box tests.
 

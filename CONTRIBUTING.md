@@ -11,6 +11,19 @@ Use stable MoonBit on Linux. The default target is Wasm through `moonrun`. Nativ
 
 Use a Conventional Commits type as the branch prefix. The accepted types are `feat`, `fix`, `perf`, `docs`, `test`, `refactor`, `build`, `chore`, `ci`, `style` and `revert`. The squash title determines the release impact. The branch name describes the work.
 
+## Project layout
+
+Moonsh follows the [MoonBit module layout](https://docs.moonbitlang.com/en/stable/toolchain/moon/tutorial.html). Each package owns a `moon.pkg`, its sources, tests and generated interface.
+
+| Path | Purpose |
+| --- | --- |
+| `.` | Root library for commands, labelled stages, jobs and scheduling |
+| `dsl/` | Opt-in DSL for composing commands, functions and plans |
+| `cmd/main/` | Executable quick start, excluded from the published library |
+| `.github/scripts/` | Standalone MoonBit scripts for CI and release automation |
+
+Keep the examples in [English](README.mbt.md) and [Simplified Chinese](README.zh-CN.md) in sync. Use `*_test.mbt` for public behavior and `*_wbtest.mbt` for package-private code.
+
 ## Local checks
 
 ```sh
@@ -20,7 +33,7 @@ moon fmt . .github/scripts/*.mbtx
 moon check --deny-warn
 moon test --deny-warn
 moon test --target native --deny-warn
-moon run --deny-warn examples/demo
+moon run --deny-warn cmd/main
 moon package --list
 ```
 

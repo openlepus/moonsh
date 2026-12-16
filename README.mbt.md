@@ -70,7 +70,7 @@ async fn main {
 }
 ```
 
-Run the [complete example](https://github.com/openlepus/moonsh/tree/main/examples/demo) from a checkout with `moon run --deny-warn examples/demo`. It uses `printf`, `test`, `echo` and `tr` on PATH. A standalone `.mbtx` can use the same body with the DSL package in its script imports. Moonsh needs no source transformation or custom language server.
+Run the [complete example](https://github.com/openlepus/moonsh/tree/main/cmd/main) from a checkout with `moon run --deny-warn cmd/main`. It uses `printf`, `test`, `echo` and `tr` on PATH. A standalone `.mbtx` can use the same body with the DSL package in its script imports. Moonsh needs no source transformation or custom language server.
 
 ## Choose the result
 
@@ -198,7 +198,7 @@ Use the same executable locally and in a [workflow step](https://docs.github.com
 
 ```yaml
 - name: Exercise the Moonsh DSL
-  run: moon run --deny-warn examples/demo
+  run: moon run --deny-warn cmd/main
 ```
 
 In your own project, give the step the path to your automation package or `.mbtx` file. Let errors propagate so the runner can mark the step failed. Keep the runner matrix, permissions, secrets and release environments in Actions. Use Moonsh for dependencies and concurrency inside a job. Use separate steps when you need individual status checks.

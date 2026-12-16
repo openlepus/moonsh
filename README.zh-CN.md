@@ -70,7 +70,7 @@ async fn main {
 }
 ```
 
-在仓库根目录执行 `moon run --deny-warn examples/demo` 即可运行[完整示例](https://github.com/openlepus/moonsh/tree/main/examples/demo)。请确保 `PATH` 中可以找到 `printf`、`test`、`echo` 和 `tr`。独立的 `.mbtx` 脚本在导入区引入 DSL 子包后也能使用相同的代码。Moonsh 无需转换源码或定制语言服务器。
+在仓库根目录执行 `moon run --deny-warn cmd/main` 即可运行[完整示例](https://github.com/openlepus/moonsh/tree/main/cmd/main)。请确保 `PATH` 中可以找到 `printf`、`test`、`echo` 和 `tr`。独立的 `.mbtx` 脚本在导入区引入 DSL 子包后也能使用相同的代码。Moonsh 无需转换源码或定制语言服务器。
 
 ## 选择执行方式和结果
 
@@ -200,7 +200,7 @@ Moonsh 使用编译器为 `<+` 生成的插值回调。请立即绑定每个模�
 
 ```yaml
 - name: Exercise the Moonsh DSL
-  run: moon run --deny-warn examples/demo
+  run: moon run --deny-warn cmd/main
 ```
 
 在自己的项目中，将路径替换为自动化任务所在的包或 `.mbtx` 文件。让错误向上传播，运行器才能将步骤标记为失败。运行器矩阵、权限、密钥和发布环境由 Actions 管理。用 Moonsh 编排单个作业内的依赖和并发。需要分别显示检查状态时，请拆成多个步骤。

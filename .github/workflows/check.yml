@@ -37,7 +37,7 @@ jobs:
       - run: moon check --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --release --deny-warn
-      - run: moon run --target ${{ matrix.target }} --deny-warn examples/demo
+      - run: moon run --target ${{ matrix.target }} --deny-warn cmd/main
 
   quality:
     name: Package and coverage
