@@ -21,6 +21,18 @@ pub fn par(children : ArrayView[Plan]) -> Plan {
 }
 
 ///|
+/// Run the right child only after the left child succeeds.
+pub impl Add for Plan with fn add(left, right) {
+  Serial([left, right])
+}
+
+///|
+/// Run two independent children under the enclosing plan's job limit.
+pub impl BitAnd for Plan with fn land(left, right) {
+  Parallel([left, right])
+}
+
+///|
 /// Wrap an existing command whose argv, cwd and environment stay opaque.
 pub fn step(label : String, cmd : @process.Cmd) -> Plan {
   Command(label, "<command>", cmd)

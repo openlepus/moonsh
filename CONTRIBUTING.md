@@ -33,7 +33,7 @@ Use stable Wasm to reproduce the line coverage shown in the CI summary. The [Cov
 ```sh
 moon coverage clean
 moon test --target wasm --deny-warn --enable-coverage
-moon coverage report -f coveralls -p openlepus/moonsh -o _build/coveralls.json
+moon coverage report -f coveralls -o _build/coveralls.json
 moon run --deny-warn .github/scripts/summary.mbtx
 ```
 

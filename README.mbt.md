@@ -7,7 +7,18 @@
 [![MoonBit stable](https://img.shields.io/badge/MoonBit-stable-356ac3)](https://www.moonbitlang.com/download/)
 [![License](https://img.shields.io/github/license/openlepus/moonsh)](https://github.com/openlepus/moonsh/blob/main/LICENSE)
 
-Run commands, pipelines and parallel tasks from MoonBit. The pattern on the left of `sh <+ "…"` chooses when a command runs and what it returns. An interpolated string stays one argument, even when it contains spaces or a pipe.
+English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.zh-CN.md)
+
+**Moonsh is a task composition library for MoonBit.** Combine shell commands and ordinary MoonBit functions into reusable plans. Preview the work, run it in the foreground or start it in a task group. The same code works in a local script and in CI.
+
+```moonbit nocheck
+let Step(prepare) = sh <+ "mkdir -p \{output}"
+let Step(generate) = sh[generate_docs]
+let Step(validate) = sh[check_links]
+let @sh.Run = sh[prepare + (generate & validate)]
+```
+
+Use `+` for a dependency and `&` for independent work. For example, the link checker above can check source files while documentation is generated. To check the generated files instead, use `prepare + generate + validate`.
 
 Moonsh uses `moonbitlang/core/async/process` to launch programs directly. It supports Linux on **stable MoonBit** with Wasm via `moonrun` or Native. Browser targets cannot launch host processes. CI also checks LLVM compatibility on nightly.
 
@@ -19,36 +30,38 @@ Install the module from the root of a MoonBit project.
 moon add openlepus/moonsh
 ```
 
-In an executable package, use the alias `@sh` in `moon.pkg`.
+For the composable DSL, import the `dsl` subpackage as `@sh` in the executable's `moon.pkg`. Existing users can keep the [root package](#root-package-and-labelled-stages).
 
 ```text
 import {
-  "openlepus/moonsh" @sh,
+  "openlepus/moonsh/dsl" @sh,
 }
 
 pkgtype(kind: "executable")
 ```
 
-Put this example in `main.mbt`. It prints `MOONBIT | SHELL` and previews two independent checks before running them. The pipe inside `name` stays in one argument. The pipe in the template connects two processes.
+Put this example in `main.mbt`. The pipe in `name` stays inside one argument. The literal pipe in the template connects two processes. The preview hides the value of `name`.
 
 ```moonbit nocheck
 ///|
-using @sh {type Line, type Spawn, type Job, type Step}
+using @sh {type Step, type Spawn, type Line, wait}
 
 ///|
-async fn demo(sh : @sh.Script) -> Unit {
+async fn demo(sh : @sh.Shell) -> Unit {
   let name = "MoonBit | shell"
-  let Line(label) = sh <+ "printf %s \{name}"
-  let Spawn(check) = sh <+ "test -n \{label}"
-  let Job(message) = sh <+ "printf %s \{label} | tr a-z A-Z"
-  @sh.Await[check]
-  println(@sh.Await[message])
+  async fn check_output() -> Unit {
+    let Line(label) = sh <+ "printf %s \{name} | tr a-z A-Z"
+    assert_eq(label, "MOONBIT | SHELL")
+  }
 
-  let Step(first) = sh["First"] <+ "test -n \{name}"
-  let Step(second) = sh["Second"] <+ "test -n \{label}"
-  let plan = @sh.par([first, second])
+  let Step(prepare) = sh <+ "test -n \{name}"
+  let Step(show) = sh <+ "echo \{name}"
+  let Step(check) = sh[check_output]
+  let plan = prepare + (show & check)
   println(plan.preview())
-  plan.run(jobs=2)
+  let Spawn(job) = sh[plan]
+  wait <| job
+  let @sh.Run = sh <+ "echo done"
 }
 
 ///|
@@ -57,15 +70,31 @@ async fn main {
 }
 ```
 
-The example needs `printf`, `test` and `tr` on PATH. Run the [complete example](https://github.com/openlepus/moonsh/tree/main/examples/demo) from a checkout with `moon run examples/demo`.
+Run the [complete example](https://github.com/openlepus/moonsh/tree/main/examples/demo) from a checkout with `moon run --deny-warn examples/demo`. It uses `printf`, `test`, `echo` and `tr` on PATH. A standalone `.mbtx` can use the same body with the DSL package in its script imports. Moonsh needs no source transformation or custom language server.
 
 ## Choose the result
 
-Import the tuple types used by your script with `using @sh {type Cmd, type Step, type Line, type Text, type Spawn, type Job}`. Keep `@sh.Run` qualified or import `type Run` and use `let _ : Run`.
+The left-hand pattern selects a result. These three modes work for all inputs.
+
+| Intent | Command | Named function | Plan |
+| --- | --- | --- | --- |
+| Describe work | `let Step(p) = sh <+ "true"` | `let Step(p) = sh[build]` | `let Step(p) = sh[plan]` |
+| Run and wait | `let @sh.Run = sh <+ "true"` | `let @sh.Run = sh[build]` | `let @sh.Run = sh[plan]` |
+| Start a task | `let Spawn(t) = sh <+ "true"` | `let Spawn(t) = sh[build]` | `let Spawn(t) = sh[plan]` |
+
+`Step` stores a description. A preview never starts a command or calls a named action. Each run executes the plan again. A second `wait <| t` observes the same task. The script joins outstanding tasks even when you drop the handle. A failed task cancels siblings.
+
+Use a named `async () -> Unit` function for `sh[build]`. It can capture local values or run other commands. Evaluate pure inputs while constructing a plan and keep effects inside the function. A plan that captures a live receiver must finish inside its script scope. Plans containing only independent commands can outlive the scope.
+
+Use `@sh.seq(steps)` and `@sh.par(steps)` for dynamic lists. Both copy the list at construction. The default job limit is two per submitted plan. Set it with `@sh.script(demo, jobs=4)` or `plan.run(jobs=4)`. A separate `Spawn` starts its own run. To enforce one budget, compose the tasks first and submit the entire plan.
+
+### Command results
+
+For command templates, import the tuple types you need with `using @sh {type Cmd, type Step, type Line, type Text, type Spawn, type Job}`. Keep the enum constructor `@sh.Run` qualified.
 
 | Pattern before `= sh <+ "…"` | When it runs | Bound value |
 | --- | --- | --- |
-| `let Cmd(c)` | Later, for example with `@sh.run[c]` | Reusable process command |
+| `let Cmd(c)` | Later, for example with `c.run()` | Reusable process command |
 | `let Step(p)` | Later, with `p.run()` | Previewable plan |
 | `let @sh.Run` | Now, waiting with live output | None |
 | `let Line(s)` | Now, waiting for UTF-8 stdout | Text without trailing LF characters |
@@ -73,7 +102,37 @@ Import the tuple types used by your script with `using @sh {type Cmd, type Step,
 | `let Spawn(t)` | Now, in the script task group | Task returning `Unit` |
 | `let Job(t)` | Now, in the script task group | Task returning UTF-8 stdout |
 
-Declare a pattern explicitly. An untyped wildcard cannot select a mode. Repeating `@sh.Await[t]` observes the same task. Running a command again starts a new process. Returning from `@sh.script` joins pending tasks, including ones whose handles were dropped. Failure cancels sibling tasks. Only launch independent work concurrently.
+Choose the mode explicitly. An untyped wildcard cannot select a result. Use `wait <| t` to retrieve a `Job` result. The root package also supports `@sh.Await[t]`.
+
+## Root package and labelled stages
+
+The rest of the API examples use `"openlepus/moonsh" @sh` and, where needed, `"openlepus/moonsh/dsl" @dsl`. The root `Script` keeps `sh["label"]` for named command stages. The DSL `Shell` uses that index for functions and plans. Both use the same command writer and scheduler.
+
+Use `@dsl.from_plan` to bring a labelled stage, an action with an explicit input or an existing plan into the DSL. Call `resolve()` to get the underlying plan back. Resolution and preview on the DSL handle are async. The underlying plan's preview is synchronous.
+
+```mbt check
+///|
+async test "compose a labelled stage with a MoonBit function" {
+  let ctx = @sh.context()
+  let label = "hello world"
+  let check : @sh.Plan = ctx["Validate"] <+ "test -n \{label}"
+  let mut calls = 0
+  async fn report() -> Unit {
+    let text = @sh.line[ctx <+ "printf %s \{label}"]
+    assert_eq(text, label)
+    calls += 1
+  }
+
+  @dsl.script(sh => {
+    let @dsl.Step(last) = sh[report]
+    let plan = @dsl.from_plan(check) + last
+    assert_true(plan.preview().contains("Validate"))
+    assert_eq(calls, 0)
+    let @dsl.Run = sh[plan]
+    assert_eq(calls, 1)
+  })
+}
+```
 
 ## Arguments and pipes
 
@@ -132,6 +191,38 @@ Use `@sh.action(label, function, input)` to defer a named async MoonBit function
 ## Template lifetime
 
 Moonsh uses the compiler's `<+` interpolation callbacks. Bind each template immediately and use a separate receiver per concurrent producer. Avoid nesting writes on the same receiver. After an interrupted interpolation, construct a fresh receiver before retrying. Inline `sh["label"]` creates an isolated writer. Ordinary synchronous functions can build plans with this form or use `@sh.context()`. The script receiver's direct `sh <+` syntax requires an async function.
+
+## GitHub Actions
+
+Use the same executable locally and in a [workflow step](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idsteps). After checkout and stable MoonBit setup, this step runs the example against the current checkout.
+
+```yaml
+- name: Exercise the Moonsh DSL
+  run: moon run --deny-warn examples/demo
+```
+
+In your own project, give the step the path to your automation package or `.mbtx` file. Let errors propagate so the runner can mark the step failed. Keep the runner matrix, permissions, secrets and release environments in Actions. Use Moonsh for dependencies and concurrency inside a job. Use separate steps when you need individual status checks.
+
+## Design limits and when to revisit them
+
+These choices were checked with stable `moon 0.1.20261207`. Revisit them when a stable compiler can express the same behavior in ordinary MoonBit source.
+
+| Current choice | Reason | Revisit when MoonBit supports |
+| --- | --- | --- |
+| `sh <+ "echo \{value}"` | The writer receives literal text and typed values separately. Ordinary string interpolation inside `[]` would lose argument boundaries. | Typed template literals in argument position that preserve each interpolation |
+| `sh[build]` and `sh[plan]` | Indexing is overloadable. A function can be implicitly wrapped in a single-field struct. Bare function types cannot implement a custom trait directly. The DSL uses a plan handle for the same index. | Trait implementations for function types or typed overloads that also accept the original plan |
+| Separate `Script` and `Shell` | The original index already accepts a stage label. The new index accepts an action or a plan. | Compatible overloads for both index signatures |
+| `let @sh.Run`, `wait <\| task` | Importing an enum type alone does not bring its constructor into scope. `await` is reserved. | Constructor imports or a native task-wait expression |
+| `a + (b & c)`, `seq(steps)` | Mixed operators need explicit grouping under strict warnings. Lists handle arbitrary numbers of steps. | Unambiguous operator mixing or user-defined variadic arguments |
+
+The parser supports a small command language. It does not evaluate arbitrary shell source. The scheduler executes the supplied tree each time, with no implicit deduplication or build cache. Moonsh previews hide interpolations. They cannot hide data printed by a program or written into a literal or label.
+
+## Design references
+
+- [Bun Shell](https://bun.com/docs/runtime/shell) inspired the treatment of interpolated strings as argument data. Moonsh implements this with [MoonBit template writes](https://www.moonbitlang.com/updates/2026/06/08/moonbit-0-10-0-release).
+- [Boot tasks](https://github.com/boot-clj/boot/wiki/Tasks) compose Clojure middleware functions. Moonsh borrows the idea that a composition can be reused as another task. It represents the result as a plan.
+- Andrey Mokhov, Neil Mitchell and Simon Peyton Jones, [*Build Systems à la Carte*](https://www.microsoft.com/en-us/research/publication/build-systems-la-carte/) (ICFP 2018). The distinction between scheduling and rebuilding informs the scope here. Moonsh schedules explicit work and leaves incremental rebuild decisions to the tools it runs.
+- The MoonBit [operator table](https://docs.moonbitlang.com/en/stable/language/methods.html#operator-overloading) and [E4053](https://docs.moonbitlang.com/en/stable/language/error_codes/E4053.html) describe the operator and trait constraints behind the API.
 
 ## License
 

@@ -1,20 +1,22 @@
 ///|
-using @sh {type Line, type Spawn, type Job, type Step}
+using @sh {type Step, type Spawn, type Line, wait}
 
 ///|
-async fn demo(sh : @sh.Script) -> Unit {
+async fn demo(sh : @sh.Shell) -> Unit {
   let name = "MoonBit | shell"
-  let Line(label) = sh <+ "printf %s \{name}"
-  let Spawn(check) = sh <+ "test -n \{label}"
-  let Job(message) = sh <+ "printf %s \{label} | tr a-z A-Z"
-  @sh.Await[check]
-  println(@sh.Await[message])
+  async fn check_output() -> Unit {
+    let Line(label) = sh <+ "printf %s \{name} | tr a-z A-Z"
+    assert_eq(label, "MOONBIT | SHELL")
+  }
 
-  let Step(first) = sh["First"] <+ "test -n \{name}"
-  let Step(second) = sh["Second"] <+ "test -n \{label}"
-  let plan = @sh.par([first, second])
+  let Step(prepare) = sh <+ "test -n \{name}"
+  let Step(show) = sh <+ "echo \{name}"
+  let Step(check) = sh[check_output]
+  let plan = prepare + (show & check)
   println(plan.preview())
-  plan.run(jobs=2)
+  let Spawn(job) = sh[plan]
+  wait <| job
+  let @sh.Run = sh <+ "echo done"
 }
 
 ///|

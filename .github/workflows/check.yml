@@ -63,7 +63,7 @@ jobs:
         run: |
           moon coverage clean
           moon test --target wasm --deny-warn --enable-coverage
-          moon coverage report -f coveralls -p openlepus/moonsh -o _build/coveralls.json
+          moon coverage report -f coveralls -o _build/coveralls.json
           moon run --deny-warn .github/scripts/summary.mbtx
       - name: Publish main coverage to Coveralls
         id: coveralls
@@ -76,7 +76,7 @@ jobs:
         continue-on-error: true
         env:
           COVERALLS_REPO_TOKEN: ${{ github.token }}
-        run: moon coverage report -f coveralls -p openlepus/moonsh --send-to coveralls
+        run: moon coverage report -f coveralls --send-to coveralls
       - if: steps.coveralls.outcome == 'failure'
         run: echo "::warning::Coveralls upload failed. Check the project on Coveralls and rerun this build on main."
       - name: Check the package and release manifest
