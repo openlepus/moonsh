@@ -1,0 +1,40 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: wasm
+            sdk: latest
+          - target: native
+            sdk: latest
+          - target: llvm
+            sdk: nightly
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+        with:
+          version: ${{ matrix.sdk }}
+      - run: moon version --all
+      - if: matrix.target == 'wasm'
+        run: moon fmt --check
+      - run: moon check --target ${{ matrix.target }} --deny-warn
+      - run: moon test --target ${{ matrix.target }} --deny-warn
+      - run: moon test --target ${{ matrix.target }} --release --deny-warn
+      - if: matrix.target == 'wasm'
+        run: moon package --list

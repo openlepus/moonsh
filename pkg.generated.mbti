@@ -1,0 +1,180 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "openlepus/moonsh"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+}
+
+// Values
+pub fn[A] action(String, async (A) -> Unit, A) -> Plan
+
+pub async fn capture(@process.Cmd, max_bytes? : Int32) -> String
+
+pub fn context() -> Context
+
+pub let line : LineReader
+
+pub let ok : Probe
+
+pub fn par(ArrayView[Plan]) -> Plan
+
+pub async fn parallel(ArrayView[@process.Cmd], jobs? : Int32) -> Unit
+
+pub let run : Runner
+
+pub async fn scope(async (Jobs) -> Unit) -> Unit
+
+pub async fn script(async (Script) -> Unit, ctx? : Context) -> Unit
+
+pub fn seq(ArrayView[Plan]) -> Plan
+
+pub async fn serial(ArrayView[@process.Cmd]) -> Unit
+
+pub fn step(String, @process.Cmd) -> Plan
+
+pub let text : TextReader
+
+// Errors
+pub suberror OutputTooLarge {
+  OutputTooLarge(Int32)
+}
+
+pub suberror ScopeClosed
+
+pub suberror StageError {
+  Exited(String, Int32)
+  SystemError(String, Int32)
+  TimedOut(String, Int32)
+  ActionFailed(String, Error)
+}
+pub impl Show for StageError
+
+// Types and methods
+pub(all) enum Awaiter {
+  Await
+}
+#alias("_[_]")
+pub async fn[A] Awaiter::join(Self, @async.Task[A]) -> A
+
+pub(all) struct Cmd(@process.Cmd)
+pub impl Mode for Cmd
+pub impl PartResult for Cmd
+
+type Context
+pub fn Context::accept(Self, ArrayView[Int32]) -> Self raise
+pub fn Context::at(Self, String) -> Self
+pub fn Context::command(Self, String, ArrayView[String]) -> @process.Cmd raise
+pub fn Context::env(Self, Map[String, String], unset? : ArrayView[String]) -> Self
+#alias("_[_]")
+pub fn Context::stage(Self, String) -> Stage
+#callsite(autofill(args_loc))
+pub fn[R : PartResult] Context::write_string(Self, String, args_loc~ : ArgsLoc) -> R raise
+#callsite(autofill(args_loc))
+pub fn[A : ShellArg, R : PartResult] Context::write_string_interpolation(Self, A, args_loc~ : ArgsLoc) -> R raise
+
+pub(all) struct Job(@async.Task[String])
+pub impl Mode for Job
+
+type Jobs
+pub fn Jobs::capture(Self, @process.Cmd) -> @async.Task[String] raise
+#alias("_[_]")
+pub fn Jobs::start(Self, @process.Cmd) -> @async.Task[Unit] raise
+
+pub(all) struct Line(String)
+pub impl Mode for Line
+
+pub struct LineReader {
+}
+#alias("_[_]")
+pub async fn LineReader::read(Self, @process.Cmd) -> String
+
+pub enum Part {
+  Literal(String)
+  Arg(String)
+  Args(Array[String])
+}
+
+type Plan
+pub fn Plan::preview(Self) -> String
+pub async fn Plan::run(Self, jobs? : Int32) -> Unit
+pub fn Plan::within(Self, Int32) -> Self raise
+pub impl Mode for Plan
+pub impl PartResult for Plan
+pub impl StageResult for Plan
+
+pub struct Probe {
+}
+#alias("_[_]")
+pub async fn Probe::success(Self, @process.Cmd) -> Bool
+
+pub(all) enum Run {
+  Run
+}
+pub impl Mode for Run
+
+pub struct Runner {
+}
+#alias("_[_]")
+pub async fn Runner::execute(Self, @process.Cmd) -> Unit
+
+type Script
+pub fn Script::accept(Self, ArrayView[Int32]) -> Self raise
+pub fn Script::at(Self, String) -> Self
+pub fn Script::command(Self, String, ArrayView[String]) -> @process.Cmd raise
+pub fn Script::env(Self, Map[String, String], unset? : ArrayView[String]) -> Self
+#alias("_[_]")
+pub fn Script::stage(Self, String) -> Stage
+#callsite(autofill(args_loc))
+pub async fn[R : Mode] Script::write_string(Self, String, args_loc~ : ArgsLoc) -> R
+#callsite(autofill(args_loc))
+pub async fn[A : ShellArg, R : Mode] Script::write_string_interpolation(Self, A, args_loc~ : ArgsLoc) -> R
+
+pub(all) struct Spawn(@async.Task[Unit])
+pub impl Mode for Spawn
+
+type Stage
+#callsite(autofill(args_loc))
+pub fn[R : StageResult] Stage::write_string(Self, String, args_loc~ : ArgsLoc) -> R raise
+#callsite(autofill(args_loc))
+pub fn[A : ShellArg, R : StageResult] Stage::write_string_interpolation(Self, A, args_loc~ : ArgsLoc) -> R raise
+
+pub(all) struct Step(Plan)
+pub impl Mode for Step
+pub impl PartResult for Step
+pub impl StageResult for Step
+
+pub(all) struct Text(String)
+pub impl Mode for Text
+
+pub struct TextReader {
+}
+#alias("_[_]")
+pub async fn TextReader::read(Self, @process.Cmd) -> String
+
+// Type aliases
+
+// Traits
+pub trait Mode {
+  async fn dispatch(Script, Part) -> Self
+}
+pub impl Mode for Unit
+pub impl Mode for @process.Cmd
+
+pub trait PartResult {
+  fn emit(Context, Part) -> Self raise
+}
+pub impl PartResult for Unit
+pub impl PartResult for @process.Cmd
+
+pub trait ShellArg {
+  fn part(Self) -> Part
+}
+pub impl ShellArg for Int32
+pub impl ShellArg for String
+pub impl ShellArg for Array[String]
+
+pub trait StageResult {
+  fn finish(Stage, Part) -> Self raise
+}
+pub impl StageResult for Unit

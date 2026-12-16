@@ -1,0 +1,14 @@
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/os_error",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/semaphore",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+}
+
+import {
+  "openlepus/moonsh" @sh,
+  "moonbitlang/core/async/fs",
+} for "test"
