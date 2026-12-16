@@ -53,7 +53,11 @@ test "reject invalid syntax and argument positions when constructing a command" 
 async test "program paths and argv bypass template parsing" {
   let dir = @fs.tmpdir(prefix="moonsh-argv")
   defer @fs.remove(dir, recursive=true)
-  let program = dir + "/program | *"
+  // Multi-call coreutils dispatch by basename. Exercise special characters
+  // in the directory and keep the executable's name intact.
+  let folder = dir + "/program | *"
+  @fs.mkdir(folder)
+  let program = folder + "/printf"
   @fs.symlink(target="/usr/bin/printf", program)
   let sh = @sh.context().at(dir)
   let cmd = sh.command(program, ["[%s]", "hello world", "a|b", ""])

@@ -1,8 +1,8 @@
 ///|
 async test "a nested plan is inert, redacts interpolations and replays its snapshot" {
-  let dir = @fs.tmpdir(prefix="plan-study")
+  let dir = @fs.tmpdir(prefix="moonsh-plan")
   defer @fs.remove(dir, recursive=true)
-  let sh = @sh.context().at(dir).env({ "STUDY_PRIVATE": "private" })
+  let sh = @sh.context().at(dir).env({ "MOONSH_PRIVATE": "private" })
   let names = ["a b|c", "other"]
   let path = "initial"
   let work = [
