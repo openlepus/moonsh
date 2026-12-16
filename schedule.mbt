@@ -25,7 +25,7 @@ pub impl Show for StageError with fn output(self, logger) {
 ///|
 /// Use one concurrency limit for all leaves, even in nested parallel groups.
 /// A pipeline or a MoonBit action occupies one slot.
-pub async fn Plan::run(self : Plan, jobs~ : Int32 = 2) -> Unit {
+pub async fn Input::run(self : Plan, jobs~ : Int32 = 2) -> Unit {
   guard jobs > 0 else { fail("jobs must be positive") }
   self.schedule({ slots: @semaphore.Semaphore(jobs), failed: false, })
 }
@@ -39,8 +39,8 @@ priv struct Schedule {
 }
 
 ///|
-fn Plan::title(self : Plan) -> String {
-  match self {
+async fn Input::title(self : Plan) -> String {
+  match self() {
     Command(label, _, _) | Action(label, _) => label
     Serial(_) => "sequence"
     Parallel(_) => "parallel"
@@ -49,9 +49,9 @@ fn Plan::title(self : Plan) -> String {
 }
 
 ///|
-async fn Plan::schedule(self : Plan, state : Schedule) -> Unit {
+async fn Input::schedule(self : Plan, state : Schedule) -> Unit {
   guard !state.failed else { return }
-  match self {
+  match self() {
     Serial(steps) =>
       for child in steps {
         child.schedule(state)
@@ -72,7 +72,8 @@ async fn Plan::schedule(self : Plan, state : Schedule) -> Unit {
         }
         child.schedule(state)
       })
-    Command(label, _, cmd) => execute_stage(state, label, () => run[cmd])
+    Command(label, _, cmd) =>
+      execute_stage(state, label, () => cmd.run() |> ignore)
     Action(label, f) => execute_stage(state, label, f)
   }
 }

@@ -1,7 +1,7 @@
 ///|
 /// Template fragments preserve argument boundaries. Only literal pipes
 /// and newlines separate commands. No shell parses the interpolated values.
-pub enum Part {
+enum Part {
   Literal(String)
   Arg(String)
   Args(Array[String])
@@ -54,7 +54,6 @@ fn Template::compile(t : Template, ctx : Context) -> @process.Cmd raise {
       return
     }
     guard words is [name, .. args] else { fail("Missing pipeline command") }
-    guard !words.any(w => w.contains("\u0000")) else { fail("NUL in argument") }
     let next = ctx.command(name, args)
     let stage = match pipe {
       Some(previous) => previous | next

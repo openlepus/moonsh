@@ -37,15 +37,19 @@ moon run --deny-warn cmd/report
 | [Documentation bundle](https://github.com/openlepus/moonsh/tree/main/cmd/main) | Preview and run a mixed plan. Create, inspect and verify an archive. | `tar`, `sha256sum` |
 | [Access log report](https://github.com/openlepus/moonsh/tree/main/cmd/report) | Launch three pipelines, collect their output and summarize the results. | `printf`, `cut`, `sort` |
 
-**Package availability.** Mooncakes versions through `0.1.2` provide the [root library](#root-package-and-labelled-stages). Use the checkout for the new DSL until the next [on-demand release](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md#publish-a-batch). For published versions, install the module with `moon add openlepus/moonsh`.
+**Version note.** These examples use the breaking API changes on `main`. Until the next [on-demand release](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md#publish-a-batch), use a checkout to try them. For the published package installed with `moon add openlepus/moonsh`, see the [v0.1.2 guide](https://github.com/openlepus/moonsh/blob/v0.1.2/README.mbt.md).
+
+### Migrating from v0.1.2
+
+Keep the same package import. Change the callback parameter to `sh : @sh.Shell` and use `sh.stage("label")` for named commands. Build plans with `Step`, combine them with `+` and `&`, and call `plan.preview()` inside an async function. Use `Spawn` or `Job` inside `@sh.script` and retrieve results with `@sh.wait(task)`. For a stored command, use `cmd.run() |> ignore`, `@sh.capture(cmd)` or `@sh.ok(cmd)`.
 
 ### Build and verify a documentation bundle
 
-The executable imports the DSL as `@sh` and uses MoonBit's file API for temporary files. Its `moon.pkg` needs these entries.
+The executable imports Moonsh as `@sh` and uses MoonBit's file API for temporary files. Its `moon.pkg` needs these entries.
 
 ```text
 import {
-  "openlepus/moonsh/dsl" @sh,
+  "openlepus/moonsh" @sh,
   "moonbitlang/core/async/fs",
 }
 
@@ -148,13 +152,11 @@ For command templates, import the tuple types you need with `using @sh {type Cmd
 | `let Spawn(t)` | Now, in the script task group | Task returning `Unit` |
 | `let Job(t)` | Now, in the script task group | Task returning UTF-8 stdout |
 
-Choose the mode explicitly. An untyped wildcard cannot select a result. Use `wait <| t` to retrieve a `Job` result. The root package also supports `@sh.Await[t]`.
+Choose the mode explicitly. An untyped wildcard cannot select a result. Use `wait <| t` to retrieve a `Job` result.
 
-## Root package and labelled stages
+## Labelled stages
 
-The rest of the API examples use `"openlepus/moonsh" @sh` and, where needed, `"openlepus/moonsh/dsl" @dsl`. The root `Script` keeps `sh["label"]` for named command stages. The DSL `Shell` uses that index for functions and plans. Both use the same command writer and scheduler.
-
-Use `@dsl.from_plan` to bring a labelled stage, an action with an explicit input or an existing plan into the DSL. Call `resolve()` to get the underlying plan back. Resolution and preview on the DSL handle are async. The underlying plan's preview is synchronous.
+Give a command a name with `sh.stage("Copy guide")` inside a script. For a synchronous helper, use `ctx["Prepare"]` on a context created by `@sh.context()`. Both produce the same `@sh.Plan` and compose directly with MoonBit actions. Labels appear in previews and failure messages.
 
 ```mbt check
 ///|
@@ -165,21 +167,23 @@ async test "stage a document and verify its contents in MoonBit" {
   let name = "user guide.md"
   @fs.write_text(dir + "/" + name, "# Guide\n")
   let prepare : @sh.Plan = ctx["Prepare"] <+ "mkdir -p dist"
-  let copy : @sh.Plan = ctx["Copy guide"] <+ "cp -- \{name} dist/"
   async fn verify() -> Unit {
     assert_eq(@fs.read_text(dir + "/dist/" + name), "# Guide\n")
   }
 
-  async fn stage(sh : @dsl.Shell) -> Unit {
-    let @dsl.Step(check) = sh[verify]
-    let plan = @dsl.from_plan(prepare + copy) + check
+  async fn stage(shell : @sh.Shell) -> Unit {
+    let sh = shell.at(dir)
+    let copy : @sh.Plan = sh.stage("Copy guide") <+ "cp -- \{name} dist/"
+    let @sh.Step(check) = sh[verify]
+    let plan = prepare + copy + check
+    assert_true(plan.preview().contains("Copy guide"))
     assert_false(plan.preview().contains(name))
     assert_false(@fs.exists(dir + "/dist"))
-    let @dsl.Spawn(job) = sh[plan]
-    @dsl.wait(job)
+    let @sh.Spawn(job) = sh[plan]
+    @sh.wait(job)
   }
 
-  @dsl.script(stage)
+  @sh.script(stage)
 }
 ```
 
@@ -190,11 +194,13 @@ A string interpolation contributes data to one argument. An `Array[String]` take
 ```mbt check
 ///|
 async test "list unique asset names without splitting filenames" {
-  let sh = @sh.context().env({ "LC_ALL": "C" })
   let assets = ["logo mark.svg", "a|b.png", "logo mark.svg"]
   let format = "%s\n"
-  let unique = @sh.line[sh <+ "printf \{format} \{assets} | sort -u"]
-  assert_eq(unique, "a|b.png\nlogo mark.svg")
+  @sh.script(shell => {
+    let sh = shell.env({ "LC_ALL": "C" })
+    let @sh.Line(unique) = sh <+ "printf \{format} \{assets} | sort -u"
+    assert_eq(unique, "a|b.png\nlogo mark.svg")
+  })
 }
 ```
 
@@ -210,10 +216,11 @@ async test "treat an empty search as an expected result" {
   let sh = @sh.context()
   let log = "INFO build complete\n"
   let pattern = "ERROR"
-  assert_false(@sh.ok[sh <+ "printf %s \{log} | grep -F \{pattern}"])
+  let @sh.Cmd(probe) = sh <+ "printf %s \{log} | grep -F \{pattern}"
+  assert_false(@sh.ok(probe))
   let search = sh.accept([0, 1])
-  let matches = @sh.text[search <+ "printf %s \{log} | grep -F \{pattern}"]
-  assert_eq(matches, "")
+  let @sh.Cmd(query) = search <+ "printf %s \{log} | grep -F \{pattern}"
+  assert_eq(@sh.capture(query), "")
 }
 ```
 
@@ -248,7 +255,7 @@ Use `@sh.action(label, function, input)` to defer a named async MoonBit function
 
 ## Template lifetime
 
-Moonsh uses the compiler's `<+` interpolation callbacks. Bind each template immediately and use a separate receiver per concurrent producer. Avoid nesting writes on the same receiver. After an interrupted interpolation, construct a fresh receiver before retrying. Inline `sh["label"]` creates an isolated writer. Ordinary synchronous functions can build plans with this form or use `@sh.context()`. The script receiver's direct `sh <+` syntax requires an async function.
+Moonsh uses the compiler's `<+` interpolation callbacks. Bind each template immediately and use a separate receiver per concurrent producer. Avoid nesting writes on the same receiver. After an interrupted interpolation, construct a fresh receiver before retrying. Each use of `sh.stage("label")` or `ctx["label"]` creates an isolated writer. The script receiver's direct `sh <+` syntax requires an async function.
 
 ## GitHub Actions
 
@@ -270,8 +277,8 @@ These choices were checked with stable `moon 0.1.20261207`. Revisit them when a 
 | Current choice | Reason | Revisit when MoonBit supports |
 | --- | --- | --- |
 | `sh <+ "echo \{value}"` | The writer receives literal text and typed values separately. Ordinary string interpolation inside `[]` would lose argument boundaries. | Typed template literals in argument position that preserve each interpolation |
-| `sh[write_checksum]` and `sh[plan]` | Indexing is overloadable. A function can be implicitly wrapped in a single-field struct. Bare function types cannot implement a custom trait directly. The DSL uses a plan handle for the same index. | Trait implementations for function types or typed overloads that also accept the original plan |
-| Separate `Script` and `Shell` | The original index already accepts a stage label. The new index accepts an action or a plan. | Compatible overloads for both index signatures |
+| `sh[write_checksum]` and `sh[plan]` | Bare function types cannot implement a custom trait directly. MoonBit can implicitly wrap a function in a single-field struct, letting one index accept either input. | Trait implementations for function types or typed index overloads |
+| `sh.stage("label")` | The shell's index accepts functions and plans. A context can use `ctx["label"]` because it only constructs descriptions. | An additional index overload for string labels on the same receiver |
 | `let @sh.Run`, `wait <\| task` | Importing an enum type alone does not bring its constructor into scope. `await` is reserved. | Constructor imports or a native task-wait expression |
 | `a + (b & c)`, `seq(steps)` | Mixed operators need explicit grouping under strict warnings. Lists handle arbitrary numbers of steps. | Unambiguous operator mixing or user-defined variadic arguments |
 

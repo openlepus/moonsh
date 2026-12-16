@@ -11,35 +11,35 @@ using @sh {
 
 ///|
 /// A synchronous helper can assemble named stages on the script receiver.
-fn check_copy(sh : @sh.Script, path : String) -> @sh.Plan raise {
-  sh["Check"] <+ "test -f \{path}"
+fn check_copy(sh : @sh.Shell, path : String) -> @sh.Plan raise {
+  sh.stage("Check") <+ "test -f \{path}"
 }
 
 ///|
-async fn exercise_modes(sh : @sh.Script) -> Unit {
+async fn exercise_modes(sh : @sh.Shell) -> Unit {
   let path = "with spaces | *"
   let Cmd(create) = sh <+ "touch input"
   let Step(copy) = sh <+ "cp input \{path}"
   let plan = @sh.seq([copy, check_copy(sh, path)])
   assert_true(plan.preview().contains("cp input <arg>"))
-  assert_false(@sh.ok[sh <+ "test -f input"])
-  assert_false(@sh.ok[sh <+ "test -f \{path}"])
+  assert_false(@sh.ok(sh <+ "test -f input"))
+  assert_false(@sh.ok(sh <+ "test -f \{path}"))
 
   let @sh.Run = sh <+ "touch ready"
   let _ : Run = sh <+ "test -f ready"
   let Spawn(build) = sh <+ "touch artifact"
   let Job(query) = sh <+ "printenv MOONSH_VALUE"
-  @sh.run[create]
+  create.run() |> ignore
   plan.run()
   let Line(value) = sh <+ "printenv MOONSH_VALUE"
   let Text(raw) = sh <+ "printf %s \{value}"
   assert_eq(raw, "hello world")
-  assert_eq(@sh.Await[query], "hello world\n")
-  @sh.Await[build]
+  assert_eq(@sh.wait(query), "hello world\n")
+  @sh.wait(build)
   let @sh.Run = sh <+ "test -f artifact"
   let probe = sh.accept([0, 1])
   let @sh.Run = probe <+ "false"
-  assert_false(@sh.ok[sh.command("false", [])])
+  assert_false(@sh.ok(sh.command("false", [])))
 }
 
 ///|
@@ -53,7 +53,7 @@ async test "one receiver supports all seven bindings with derived settings" {
 }
 
 ///|
-async fn rejected_block(sh : @sh.Script) -> Unit {
+async fn rejected_block(sh : @sh.Shell) -> Unit {
   let @sh.Run = sh <+
     $|touch before
     $|false
@@ -115,7 +115,7 @@ async test "a command can escape the callback while the script cannot schedule m
     let Cmd(cmd) = sh <+ "printf ok"
     command = Some(cmd)
   })
-  assert_eq(@sh.text[command.unwrap()], "ok")
+  assert_eq(@sh.capture(command.unwrap()), "ok")
   let sh = receiver.unwrap()
   let closed = try {
     let Job(_) = sh <+ "true"

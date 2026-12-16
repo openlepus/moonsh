@@ -1,10 +1,14 @@
 ///|
-async test "line removes trailing LF only and preserves whitespace and CR" {
-  let sh = @sh.context()
+async test "Line removes trailing LF only and preserves whitespace and CR" {
   let input = " a b\nc \r\n\n"
-  assert_eq(@sh.line[sh <+ "printf %s \{input}"], " a b\nc \r")
-  assert_eq(@sh.capture(sh <+ "printf %s \{input}"), input)
-  assert_eq(@sh.line[sh <+ "true"], "")
+  @sh.script(sh => {
+    let Line(line) = sh <+ "printf %s \{input}"
+    let Text(raw) = sh <+ "printf %s \{input}"
+    let Line(empty) = sh <+ "true"
+    assert_eq(line, " a b\nc \r")
+    assert_eq(raw, input)
+    assert_eq(empty, "")
+  })
 }
 
 ///|
@@ -24,10 +28,13 @@ async test "byte limits include UTF-8 continuation bytes and allow exact fits" {
 }
 
 ///|
-async test "line stops an unbounded pipeline without waiting for EOF" {
-  let sh = @sh.context()
+async test "Line stops an unbounded pipeline without waiting for EOF" {
   let limit = try {
-    @async.with_timeout(3000, () => @sh.line[sh <+ "yes | cat"]) |> ignore
+    @async.with_timeout(3000, () => {
+      @sh.script(sh => {
+        let Line(_) = sh <+ "yes | cat"
+      })
+    })
     -1
   } catch {
     @sh.OutputTooLarge(n) => n
@@ -40,7 +47,7 @@ async test "line stops an unbounded pipeline without waiting for EOF" {
 async test "capture preserves pipeline failures" {
   let sh = @sh.context()
   let code = try {
-    @sh.line[sh <+ "false | cat"] |> ignore
+    @sh.capture(sh <+ "false | cat") |> ignore
     0
   } catch {
     @process.CommandFailed(status, ..) => status

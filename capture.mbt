@@ -27,16 +27,13 @@ pub async fn capture(cmd : @process.Cmd, max_bytes~ : Int32 = 65536) -> String {
 }
 
 ///|
-pub struct LineReader {}
-
-///|
-/// Use `@sh.line[sh <+ "git describe --tags"]` for short command substitution.
-/// Strip only trailing LF bytes, preserving CR, spaces and embedded newlines.
-/// The 64 KiB limit includes the removed bytes.
-pub let line : LineReader = LineReader::{ }
-
-///|
-#alias("_[_]")
-pub async fn LineReader::read(_self : LineReader, cmd : @process.Cmd) -> String {
-  capture(cmd).trim_end(chars="\n").to_owned()
+/// Return false on a rejected exit and propagate errors starting the program.
+pub async fn ok(cmd : @process.Cmd) -> Bool {
+  try {
+    cmd.run() |> ignore
+    true
+  } catch {
+    @process.CommandFailed(_, ..) => false
+    e => raise e
+  }
 }

@@ -17,8 +17,7 @@ Moonsh follows the [MoonBit module layout](https://docs.moonbitlang.com/en/stabl
 
 | Path | Purpose |
 | --- | --- |
-| `.` | Root library for commands, labelled stages, jobs and scheduling |
-| `dsl/` | Opt-in DSL for composing commands, functions and plans |
+| `.` | Composable shell API, command templates, labelled stages and plan scheduler |
 | `cmd/main/` | Documentation bundle example with archive creation and checksum verification |
 | `cmd/report/` | Access log example with concurrent pipelines and captured output |
 | `.github/scripts/` | Standalone MoonBit scripts for CI and release automation |

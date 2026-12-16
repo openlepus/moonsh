@@ -1,5 +1,5 @@
 ///|
-using @sh {type Step, type Spawn, type Line, type Job, type Text, wait}
+using @sh {wait}
 
 ///|
 async test "three inputs share Step, Run and Spawn without flattening arguments" {
@@ -85,7 +85,7 @@ async test "a plan can escape but a derived receiver cannot submit again" {
     let Spawn(_) = sh[plan]
     false
   } catch {
-    @core.ScopeClosed => true
+    @sh.ScopeClosed => true
     e => raise e
   }
   assert_true(closed)
@@ -109,7 +109,7 @@ async test "command failures short circuit actions and dropped jobs propagate er
     })
     false
   } catch {
-    @core.Exited("Command", 1) => true
+    @sh.Exited("Command", 1) => true
     e => raise e
   }
   assert_true(failed)
@@ -120,7 +120,7 @@ async test "command failures short circuit actions and dropped jobs propagate er
     })
     false
   } catch {
-    @core.ActionFailed("Function", _) => true
+    @sh.ActionFailed("Function", _) => true
     e => raise e
   }
   assert_true(joined)
@@ -163,4 +163,112 @@ async test "discarded fragments inside a late action still fail the scope" {
   }
   assert_true(wrote)
   assert_true(rejected)
+}
+
+///|
+async test "dynamic children snapshot their inputs and share the plan job budget" {
+  let mut active = 0
+  let mut peak = 0
+  let mut calls = 0
+  async fn visit() -> Unit {
+    active += 1
+    defer {
+      active -= 1
+    }
+    peak = peak.max(active)
+    @async.pause()
+    calls += 1
+  }
+
+  @sh.script(
+    sh => {
+      let Step(one) = sh[visit]
+      let children = [one & one, one & one]
+      let plan = @sh.par(children)
+      children.clear()
+      let @sh.Run = sh[plan]
+      assert_eq(calls, 4)
+      assert_eq(peak, 1)
+      let Spawn(job) = sh[plan]
+      wait <| job
+      assert_eq(calls, 8)
+      assert_eq(peak, 1)
+      plan.run(jobs=2)
+      assert_eq(peak, 2)
+      assert_eq(calls, 12)
+      assert_eq(active, 0)
+    },
+    jobs=1,
+  )
+}
+
+///|
+async test "deadlines await cleanup and skip later work" {
+  let blocked = @semaphore.Semaphore(1, initial_value=0)
+  let mut cancelled = false
+  let mut ran = false
+  async fn hang() -> Unit {
+    defer {
+      cancelled = @async.is_being_cancelled()
+    }
+    blocked.acquire()
+  }
+
+  async fn later() -> Unit {
+    ran = true
+    @async.pause()
+  }
+
+  let timed_out = try {
+    @sh.script(sh => {
+      let Step(a) = sh[hang]
+      let Step(b) = sh[later]
+      let @sh.Run = sh[a.within(80) + b]
+    })
+    false
+  } catch {
+    @sh.TimedOut("Function", 80) => true
+    e => raise e
+  }
+  assert_true(timed_out)
+  assert_true(cancelled)
+  assert_false(ran)
+}
+
+///|
+async test "labelled plans can be submitted directly with their original structure" {
+  let ctx = @sh.context()
+  let a : @sh.Plan = ctx["First"] <+ "true"
+  let b : @sh.Plan = ctx["Second"] <+ "true"
+  let plan = a + (b & b)
+  assert_eq(plan.preview(), @sh.seq([a, @sh.par([b, b])]).preview())
+  @sh.script(sh => {
+    let @sh.Run = sh[plan]
+    let rejected = try {
+      ignore(plan.within(0))
+      false
+    } catch {
+      _ => true
+    }
+    assert_true(rejected)
+  })
+}
+
+///|
+async test "invalid job limits fail before the callback starts" {
+  let mut ran = false
+  let rejected = try {
+    @sh.script(
+      _ => {
+        ran = true
+        @async.pause()
+      },
+      jobs=0,
+    )
+    false
+  } catch {
+    _ => true
+  }
+  assert_true(rejected)
+  assert_false(ran)
 }
