@@ -25,7 +25,7 @@ Moonsh uses `moonbitlang/core/async/process` to launch programs directly. It sup
 
 ## Quick start
 
-Run both examples from a checkout of `main` with stable MoonBit on Linux. They use synthetic inputs and need no network access.
+Run these examples from the root of a `main` checkout with stable MoonBit on Linux. They use local sample data and may use features that have yet to reach Mooncakes.
 
 ```sh
 moon run --deny-warn cmd/main
@@ -36,12 +36,6 @@ moon run --deny-warn cmd/report
 | --- | --- | --- |
 | [Documentation bundle](https://github.com/openlepus/moonsh/tree/main/cmd/main) | Preview and run a mixed plan. Create, inspect and verify an archive. | `tar`, `sha256sum` |
 | [Access log report](https://github.com/openlepus/moonsh/tree/main/cmd/report) | Launch three pipelines, collect their output and summarize the results. | `printf`, `cut`, `sort` |
-
-**Version note.** These examples use the breaking API changes on `main`. Until the next [on-demand release](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md#publish-a-batch), use a checkout to try them. For the published package installed with `moon add openlepus/moonsh`, see the [v0.1.2 guide](https://github.com/openlepus/moonsh/blob/v0.1.2/README.mbt.md).
-
-### Migrating from v0.1.2
-
-Keep the same package import. Change the callback parameter to `sh : @sh.Shell` and use `sh.stage("label")` for named commands. Build plans with `Step`, combine them with `+` and `&`, and call `plan.preview()` inside an async function. Use `Spawn` or `Job` inside `@sh.script`. They bind a Moonsh `Handle` in place of a raw `@async.Task`. Retrieve results with `@sh.wait(task)` or [the `Await` pattern](#wait-for-a-task). For a stored command, use `cmd.run() |> ignore`, `@sh.capture(cmd)` or `@sh.ok(cmd)`.
 
 ### Build and verify a documentation bundle
 

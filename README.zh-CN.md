@@ -25,7 +25,7 @@ Moonsh 通过 `moonbitlang/core/async/process` 直接启动程序。在 Linux �
 
 ## 快速上手
 
-在 Linux 上安装 MoonBit 稳定版，检出 `main` 后，在仓库根目录运行这两个示例。它们都使用自带的样例数据，运行时无需联网。
+示例可能用到尚未发布到 Mooncakes 的功能。请在 Linux 上安装 MoonBit 稳定版，检出 `main` 后在仓库根目录运行。两个示例都使用本地样例数据。
 
 ```sh
 moon run --deny-warn cmd/main
@@ -36,12 +36,6 @@ moon run --deny-warn cmd/report
 | --- | --- | --- |
 | [文档打包与校验](https://github.com/openlepus/moonsh/tree/main/cmd/main) | 将命令和函数组合成计划，预览后执行打包、查看和校验。 | `tar`、`sha256sum` |
 | [访问日志统计](https://github.com/openlepus/moonsh/tree/main/cmd/report) | 同时启动三条管道，取回各自的输出，汇总为一行报告。 | `printf`、`cut`、`sort` |
-
-**版本说明**　本文示例使用 `main` 上的新 API，包含不兼容变更。在[下一次按需发布](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md#publish-a-batch)前，请从仓库运行示例。通过 `moon add openlepus/moonsh` 安装已发布版本的用户可参考 [v0.1.2 指南](https://github.com/openlepus/moonsh/blob/v0.1.2/README.mbt.md)。
-
-### 从 v0.1.2 迁移
-
-导入路径保持不变。将脚本回调的参数改为 `sh : @sh.Shell`，用 `sh.stage("label")` 给命令命名。用 `Step` 构造计划，用 `+` 和 `&` 组合，在异步函数里调用 `plan.preview()`。在 `@sh.script` 中通过 `Spawn` 或 `Job` 启动任务。它们绑定的类型已从 `@async.Task` 改为 Moonsh 的 `Handle`。用 `@sh.wait(task)` 或 [`Await` 解构](#等待任务完成)获取结果。对于已经保存的命令，可按需调用 `cmd.run() |> ignore`、`@sh.capture(cmd)` 或 `@sh.ok(cmd)`。
 
 ### 文档打包与校验
 
