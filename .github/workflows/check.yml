@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -11,6 +12,7 @@ permissions:
 
 jobs:
   test:
+    name: ${{ matrix.sdk }} / ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -18,23 +20,143 @@ jobs:
       matrix:
         include:
           - target: wasm
-            sdk: latest
+            sdk: stable
           - target: native
-            sdk: latest
+            sdk: stable
           - target: llvm
             sdk: nightly
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
         with:
           version: ${{ matrix.sdk }}
       - run: moon version --all
-      - if: matrix.target == 'wasm'
-        run: moon fmt --check
       - run: moon check --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --release --deny-warn
-      - if: matrix.target == 'wasm'
-        run: moon package --list
+      - run: moon run --target ${{ matrix.target }} --deny-warn examples/demo
+
+  quality:
+    name: Package and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate the squash title
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|docs|test|refactor|build|chore|ci|style|revert)(\([^)]+\))?!?: [^[:space:]]'
+          [[ "$TITLE" =~ $pattern ]] || { echo 'Use a Conventional Commits title.'; exit 1; }
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+        with:
+          version: stable
+      - run: moon fmt --check . .github/scripts/*.mbtx
+      - run: moon info && git diff --exit-code -- '*.mbti'
+      - name: Verify the line coverage badge
+        run: |
+          moon coverage clean
+          moon test --target wasm --deny-warn --enable-coverage
+          moon coverage report -f cobertura -p openlepus/moonsh -o _build/coverage.xml
+          moon run --deny-warn .github/scripts/coverage.mbtx
+          git diff --exit-code -- assets/coverage.svg
+      - name: Check the package and release manifest
+        run: |
+          moon run --deny-warn .github/scripts/prepare.mbtx -- 1.2.3
+          moon package --list
+          test -f _build/publish/openlepus-moonsh-1.2.3.zip
+
+  required:
+    name: Required checks
+    if: always()
+    needs: [test, quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          TESTS: ${{ needs.test.result }}
+          QUALITY: ${{ needs.quality.result }}
+        run: test "$TESTS" = success && test "$QUALITY" = success
+
+  release:
+    name: GitHub release
+    needs: required
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency: moonsh-release
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+        with:
+          version: stable
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+      - run: npm ci --prefix .github/release --ignore-scripts --no-fund --no-audit
+      - name: Publish from Conventional Commits
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: .github/release/node_modules/.bin/semantic-release
+      - name: Find the release for this commit, including retries
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(git tag --points-at HEAD --list 'v[0-9]*')
+          if [[ -n "$tag" ]]; then
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            gh release view "$tag" --json isDraft --jq '.isDraft' | grep -Fx false
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+  mooncakes:
+    name: Publish to Mooncakes
+    needs: release
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.release.outputs.tag != ''
+    environment: mooncakes
+    concurrency: moonsh-mooncakes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+        with:
+          version: stable
+      - name: Verify the release version
+        id: registry
+        run: |
+          version="${TAG#v}"
+          moon run --deny-warn .github/scripts/prepare.mbtx -- "$version"
+          if moon view "openlepus/moonsh@$version" >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish as openlepus
+        if: steps.registry.outputs.published != 'true'
+        env:
+          MOONCAKES_CREDENTIALS_JSON: ${{ secrets.MOONCAKES_CREDENTIALS_JSON }}
+        run: |
+          umask 077
+          trap 'rm -f "$HOME/.moon/credentials.json"' EXIT
+          printf '%s' "$MOONCAKES_CREDENTIALS_JSON" > "$HOME/.moon/credentials.json"
+          unset MOONCAKES_CREDENTIALS_JSON
+          test "$(moon whoami)" = "Logged in as openlepus"
+          moon publish --dry-run
+          moon publish

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="Moonsh — Typed shell commands for MoonBit">
+  <rect width="1280" height="640" fill="#f6f8f8"/>
+  <image x="86" y="128" width="384" height="384" xlink:href="moonsh.png"/>
+  <g font-family="Noto Sans, sans-serif" fill="#101c36">
+    <text x="510" y="339" font-size="151" font-weight="800" letter-spacing="-6">Moonsh</text>
+    <text x="519" y="411" font-size="38" font-weight="500">Typed shell commands for MoonBit</text>
+  </g>
+</svg>

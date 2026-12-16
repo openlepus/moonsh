@@ -1,13 +1,22 @@
-# Moonsh
+# <img src="https://raw.githubusercontent.com/openlepus/moonsh/main/assets/moonsh.png" width="72" height="72" alt=""> Moonsh
 
-Run processes from MoonBit with typed string interpolation. Use the pattern on the left to build a command, wait for output or start a task. Moonsh sends argument vectors to `moonbitlang/core/async/process`. It runs each program directly, without a shell.
+[![CI](https://github.com/openlepus/moonsh/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/openlepus/moonsh/actions/workflows/check.yml)
+[![Line coverage](https://raw.githubusercontent.com/openlepus/moonsh/main/assets/coverage.svg)](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md#coverage)
+[![GitHub release](https://img.shields.io/github/v/release/openlepus/moonsh)](https://github.com/openlepus/moonsh/releases/latest)
+[![Mooncakes](https://img.shields.io/badge/Mooncakes-openlepus%2Fmoonsh-7151ba)](https://mooncakes.io/docs/openlepus/moonsh)
+[![MoonBit stable](https://img.shields.io/badge/MoonBit-stable-356ac3)](https://www.moonbitlang.com/download/)
+[![License](https://img.shields.io/github/license/openlepus/moonsh)](https://github.com/openlepus/moonsh/blob/main/LICENSE)
+
+Run commands, pipelines and parallel tasks from MoonBit. The pattern on the left of `sh <+ "…"` chooses when a command runs and what it returns. An interpolated string stays one argument, even when it contains spaces or a pipe.
+
+Moonsh uses `moonbitlang/core/async/process` to launch programs directly. It supports Linux on **stable MoonBit** with Wasm via `moonrun` or Native. Browser targets cannot launch host processes. CI also checks LLVM compatibility on nightly.
 
 ## Quick start
 
 Install the module from the root of a MoonBit project.
 
 ```sh
-moon add openlepus/moonsh@0.1.0
+moon add openlepus/moonsh
 ```
 
 In an executable package, use the alias `@sh` in `moon.pkg`.
@@ -48,7 +57,7 @@ async fn main {
 }
 ```
 
-Use a recent MoonBit toolchain with `moonbitlang/core/async/process`. The example expects Linux with `printf`, `test` and `tr` on PATH. Run it from the [source checkout](https://github.com/openlepus/moonsh) with `moon run examples/demo`. The default backend is Wasm via `moonrun`. Native and nightly LLVM are also supported on Linux. Browser targets cannot launch host processes.
+The example needs `printf`, `test` and `tr` on PATH. Run the [complete example](https://github.com/openlepus/moonsh/tree/main/examples/demo) from a checkout with `moon run examples/demo`.
 
 ## Choose the result
 
@@ -122,7 +131,7 @@ Use `@sh.action(label, function, input)` to defer a named async MoonBit function
 
 ## Template lifetime
 
-This first release uses the compiler's `<+` interpolation callbacks. Bind each template immediately and use a separate receiver per concurrent producer. Avoid nesting writes on the same receiver. After an interrupted interpolation, construct a fresh receiver before retrying. Inline `sh["label"]` creates an isolated writer. Ordinary synchronous functions can build plans with this form or use `@sh.context()`. The script receiver's direct `sh <+` syntax requires an async function.
+Moonsh uses the compiler's `<+` interpolation callbacks. Bind each template immediately and use a separate receiver per concurrent producer. Avoid nesting writes on the same receiver. After an interrupted interpolation, construct a fresh receiver before retrying. Inline `sh["label"]` creates an isolated writer. Ordinary synchronous functions can build plans with this form or use `@sh.context()`. The script receiver's direct `sh <+` syntax requires an async function.
 
 ## License
 

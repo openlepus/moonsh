@@ -1,0 +1,35 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+/// Stamp the runner's checkout only. Release tags are the source of truth.
+async fn main {
+  guard @env.args() is [_, version] else {
+    fail("Expected one release version")
+  }
+  let parts = version.split(".").to_array()
+  guard parts.length() == 3 else { fail("Expected MAJOR.MINOR.PATCH") }
+  for part in parts {
+    let n = @string.parse_int(part, radix=10)
+    guard n >= 0 && n.to_string() == part.to_owned() else {
+      fail("Invalid release version")
+    }
+  }
+  let source = @fs.read_text("moon.mod")
+  let lines = source.split("\n").map(line => line.to_owned()).to_array()
+  let mut found = false
+  for i, line in lines {
+    if line.has_prefix("version = ") {
+      guard !found else { fail("Duplicate version in moon.mod") }
+      lines[i] = "version = \"\{version}\""
+      found = true
+    }
+  }
+  guard found else { fail("Missing version in moon.mod") }
+  @fs.write_text("moon.mod", lines.join("\n"))
+}

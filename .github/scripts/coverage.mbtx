@@ -1,0 +1,53 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+}
+----
+
+///|
+/// Read the aggregate counts, before any per-file data in the Cobertura report.
+fn count(header : StringView, key : String) -> Int64 raise {
+  guard header.split_once(" \{key}=\"") is Some((_, rest)) &&
+    rest.split_once("\"") is Some((value, _)) else {
+    fail("Missing Cobertura attribute \{key}")
+  }
+  @string.parse_int64(value, radix=10)
+}
+
+///|
+async fn main {
+  let xml = @fs.read_text("_build/coverage.xml")
+  guard xml.split_once("<coverage ") is Some((_, body)) &&
+    body.split_once(">") is Some((attrs, _)) else {
+    fail("Missing Cobertura summary")
+  }
+  let header = " " + attrs.to_owned()
+  let total = count(header, "lines-valid")
+  let hit = count(header, "lines-covered")
+  guard total > 0 && hit >= 0 && hit <= total else {
+    fail("Invalid line coverage counts")
+  }
+  let tenths = (hit * 1000 + total / 2) / total
+  let percent = "\{tenths / 10}.\{tenths % 10}%"
+  let summary = "Line coverage \{percent} (\{hit}/\{total})"
+  println(summary)
+  if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) {
+    @fs.write_text(path, summary + "\n", append=true)
+  }
+  let badge =
+    $|<svg xmlns="http://www.w3.org/2000/svg" width="116" height="20" role="img" aria-label="\{summary}">
+    $|  <title>\{summary}</title>
+    $|  <clipPath id="a"><rect width="116" height="20" rx="3"/></clipPath>
+    $|  <g clip-path="url(#a)">
+    $|    <path fill="#555" d="M0 0h65v20H0z"/>
+    $|    <path fill="#16834b" d="M65 0h51v20H65z"/>
+    $|  </g>
+    $|  <g fill="white" text-anchor="middle" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">
+    $|    <text x="32.5" y="14">coverage</text>
+    $|    <text x="90.5" y="14">\{percent}</text>
+    $|  </g>
+    $|</svg>
+  @fs.write_text("assets/coverage.svg", badge + "\n")
+}
