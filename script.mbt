@@ -57,9 +57,19 @@ pub async fn script(
   scope(jobs => {
     let ctx = { ..ctx, draft: fresh(), }
     let state = ScriptState::{ unfinished: 0, }
-    body(Script::{ jobs, ctx, state, })
-    guard state.unfinished == 0 else { fail("Unfinished script command") }
+    let sh = Script::{ jobs, ctx, state, }
+    body(sh)
+    sh.check_finished()
   })
+}
+
+///|
+/// The last producer checks for incomplete fragments. A sibling may
+/// still be evaluating an interpolation when the callback returns.
+fn Script::check_finished(self : Script) -> Unit raise {
+  guard self.jobs.owners > 1 || self.state.unfinished == 0 else {
+    fail("Unfinished script command")
+  }
 }
 
 ///|
@@ -81,8 +91,9 @@ pub(all) struct Spawn(@async.Task[Unit])
 pub(all) struct Job(@async.Task[String])
 
 ///|
-/// Only intermediate interpolation fragments are Unit.
-pub trait Mode {
+/// Only intermediate interpolation fragments are Unit. Custom result
+/// bindings can delegate to a built-in mode to finish the same template.
+pub(open) trait Mode {
   async fn dispatch(Script, Part) -> Self
 }
 
@@ -145,7 +156,7 @@ async fn[R : Mode] Script::fragment(
   locs : ArgsLoc,
   piece : Part,
 ) -> R {
-  guard self.jobs.open else { raise ScopeClosed }
+  self.check_open()
   let draft = self.ctx.draft
   let empty = draft.parts.is_empty()
   defer (if empty && !draft.parts.is_empty() {

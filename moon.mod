@@ -14,4 +14,4 @@ preferred_target = "wasm"
 
 supported_targets = "+wasm+native+llvm"
 
-description = "Compose process commands, pipelines and concurrent build plans with typed MoonBit string interpolation."
+description = "Compose shell commands, MoonBit functions and reusable plans with typed arguments and structured concurrency."

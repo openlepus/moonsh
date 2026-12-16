@@ -1,0 +1,58 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+}
+----
+
+///|
+/// Both guides use triple backticks at the start of a line.
+fn examples(guide : String) -> Array[String] raise {
+  let blocks = []
+  let lines = []
+  let mut inside = false
+  for line in guide.split("\n") {
+    if line.has_prefix("```") {
+      if inside {
+        blocks.push(lines.join("\n"))
+        lines.clear()
+      } else {
+        lines.push(line.to_owned())
+      }
+      inside = !inside
+    } else if inside {
+      lines.push(line.to_owned())
+    }
+  }
+  guard !inside else { fail("Unclosed code fence in README") }
+  blocks
+}
+
+///|
+async fn main {
+  let en = examples(@fs.read_text("README.mbt.md"))
+  let zh = examples(@fs.read_text("README.zh-CN.md"))
+  guard en.length() == zh.length() else {
+    fail("The English and Chinese guides have different numbers of examples")
+  }
+  for i, block in en {
+    guard block == zh[i] else {
+      fail("README example \{i + 1} differs between languages")
+    }
+  }
+  let main = @fs.read_text("cmd/main/main.mbt").trim()
+  guard en.contains("```moonbit nocheck\n\{main}") else {
+    fail("Update the README quick start from cmd/main/main.mbt")
+  }
+  let source = @fs.read_text("cmd/report/main.mbt")
+  for part in source.split("///|") {
+    let code = part.trim()
+    if code.has_prefix("async fn report(") &&
+      en.contains("```moonbit nocheck\n///|\n\{code}") {
+      println(
+        "Verified \{en.length()} bilingual samples and both example programs",
+      )
+      return
+    }
+  }
+  fail("Update the README report function from cmd/report/main.mbt")
+}

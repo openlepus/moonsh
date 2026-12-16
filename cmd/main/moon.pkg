@@ -1,0 +1,10 @@
+import {
+  "openlepus/moonsh/dsl" @sh,
+  "moonbitlang/core/async/fs",
+}
+
+import {
+  "moonbitlang/core/async",
+} for "wbtest"
+
+pkgtype(kind: "executable")

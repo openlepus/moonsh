@@ -35,6 +35,8 @@ pub fn step(String, @process.Cmd) -> Plan
 
 pub let text : TextReader
 
+pub async fn[A] wait(@async.Task[A]) -> A
+
 // Errors
 pub suberror OutputTooLarge {
   OutputTooLarge(Int32)
@@ -99,6 +101,8 @@ type Plan
 pub fn Plan::preview(Self) -> String
 pub async fn Plan::run(Self, jobs? : Int32) -> Unit
 pub fn Plan::within(Self, Int32) -> Self raise
+pub impl Add for Plan
+pub impl BitAnd for Plan
 pub impl Mode for Plan
 pub impl PartResult for Plan
 pub impl StageResult for Plan
@@ -121,8 +125,10 @@ pub async fn Runner::execute(Self, @process.Cmd) -> Unit
 type Script
 pub fn Script::accept(Self, ArrayView[Int32]) -> Self raise
 pub fn Script::at(Self, String) -> Self
+pub fn Script::check_open(Self) -> Unit raise
 pub fn Script::command(Self, String, ArrayView[String]) -> @process.Cmd raise
 pub fn Script::env(Self, Map[String, String], unset? : ArrayView[String]) -> Self
+pub fn Script::spawn(Self, Plan, jobs? : Int32) -> @async.Task[Unit] raise
 #alias("_[_]")
 pub fn Script::stage(Self, String) -> Stage
 #callsite(autofill(args_loc))
@@ -155,7 +161,7 @@ pub async fn TextReader::read(Self, @process.Cmd) -> String
 // Type aliases
 
 // Traits
-pub trait Mode {
+pub(open) trait Mode {
   async fn dispatch(Script, Part) -> Self
 }
 pub impl Mode for Unit
