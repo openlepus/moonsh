@@ -1,0 +1,40 @@
+{
+  "branches": [
+    "main"
+  ],
+  "tagFormat": "v${version}",
+  "plugins": [
+    [
+      "@semantic-release/commit-analyzer",
+      {
+        "preset": "conventionalcommits"
+      }
+    ],
+    [
+      "@semantic-release/release-notes-generator",
+      {
+        "preset": "conventionalcommits"
+      }
+    ],
+    [
+      "@semantic-release/exec",
+      {
+        "prepareCmd": "moon run --deny-warn .github/scripts/prepare.mbtx -- ${nextRelease.version} && moon package"
+      }
+    ],
+    [
+      "@semantic-release/github",
+      {
+        "successCommentCondition": false,
+        "failCommentCondition": false,
+        "releasedLabels": false,
+        "assets": [
+          {
+            "path": "_build/publish/openlepus-moonsh-*.zip",
+            "label": "Mooncakes source package"
+          }
+        ]
+      }
+    ]
+  ]
+}

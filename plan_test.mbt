@@ -83,11 +83,27 @@ async test "a failed pipeline cancels its peers and skips dependent steps" {
   defer @fs.remove(dir, recursive=true)
   let sh = @sh.context().at(dir)
   let private_arg = "private"
+  // Make the peer cancellable before the failing pipeline can start.
+  let ready = @semaphore.Semaphore(1, initial_value=0)
+  let blocked = @semaphore.Semaphore(1, initial_value=0)
+  let mut cleaned_up = false
+  let peer = @sh.action(
+    "Peer",
+    _ => {
+      defer {
+        cleaned_up = @async.is_being_cancelled()
+      }
+      ready.release()
+      blocked.acquire()
+    },
+    (),
+  )
+  let check = @sh.seq([
+    @sh.action("Await peer", _ => ready.acquire(), ()),
+    sh["Check"] <+ "test -f \{private_arg} | cat",
+  ])
   let plan = @sh.seq <| [
-    @sh.par <| [
-      sh["Slow"] <+ "sleep 8",
-      sh["Check"] <+ "test -f \{private_arg} | cat",
-    ],
+    @sh.par([peer, check]),
     sh["Publish"] <+ "touch unexpected",
   ]
   let result = try {
@@ -98,6 +114,7 @@ async test "a failed pipeline cancels its peers and skips dependent steps" {
     e => raise e
   }
   assert_true(result)
+  assert_true(cleaned_up)
   assert_false(@fs.exists(dir + "/unexpected"))
 }
 
