@@ -85,9 +85,15 @@ jobs:
         run: echo "::warning::Coveralls upload failed. Check the project on Coveralls and rerun this build on main."
       - name: Check the package and release manifest
         run: |
-          moon run --deny-warn .github/scripts/prepare.mbtx -- 1.2.3
+          moon run --deny-warn .github/scripts/prepare.mbtx -- --check 0.2.3
+          if moon run --deny-warn .github/scripts/prepare.mbtx -- --check 1.0.0; then
+            echo "::error::Expected an unsupported major version to be rejected"
+            exit 1
+          fi
+          git diff --exit-code -- moon.mod
+          moon run --deny-warn .github/scripts/prepare.mbtx -- 0.2.3
           moon package --list
-          test -f _build/publish/openlepus-moonsh-1.2.3.zip
+          test -f _build/publish/openlepus-moonsh-0.2.3.zip
 
   required:
     name: Required checks

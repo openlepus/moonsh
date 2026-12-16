@@ -7,11 +7,8 @@ import {
 ----
 
 ///|
-/// Stamp the runner's checkout only. Release tags are the source of truth.
-async fn main {
-  guard @env.args() is [_, version] else {
-    fail("Expected one release version")
-  }
+/// Preview and publication must agree on the versions Mooncakes accepts.
+fn validate_version(version : String) -> Unit raise {
   let parts = version.split(".").to_array()
   guard parts.length() == 3 else { fail("Expected MAJOR.MINOR.PATCH") }
   for part in parts {
@@ -19,6 +16,23 @@ async fn main {
     guard n >= 0 && n.to_string() == part.to_owned() else {
       fail("Invalid release version")
     }
+  }
+  guard parts[0] == "0" else {
+    fail("Mooncakes currently accepts only 0.x.y releases")
+  }
+}
+
+///|
+/// Validate during a dry run. Only publication stamps the runner's checkout.
+async fn main {
+  let (version, check_only) = match @env.args() {
+    [_, "--check", version] => (version, true)
+    [_, version] => (version, false)
+    _ => fail("Expected [--check] MAJOR.MINOR.PATCH")
+  }
+  validate_version(version)
+  if check_only {
+    return
   }
   let source = @fs.read_text("moon.mod")
   let lines = source.split("\n").map(line => line.to_owned()).to_array()

@@ -7,7 +7,10 @@
     [
       "@semantic-release/commit-analyzer",
       {
-        "preset": "conventionalcommits"
+        "preset": "conventionalcommits",
+        "releaseRules": [
+          { "breaking": true, "release": "minor" }
+        ]
       }
     ],
     [
@@ -19,6 +22,7 @@
     [
       "@semantic-release/exec",
       {
+        "verifyReleaseCmd": "moon run --deny-warn .github/scripts/prepare.mbtx -- --check ${nextRelease.version}",
         "prepareCmd": "moon run --deny-warn .github/scripts/prepare.mbtx -- ${nextRelease.version} && moon package"
       }
     ],
