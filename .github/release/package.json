@@ -1,6 +1,7 @@
 {
   "name": "moonsh-release",
   "private": true,
+  "packageManager": "pnpm@12.18.0",
   "engines": { "node": ">=26.13" },
   "devDependencies": {
     "@semantic-release/exec": "8.0.0",

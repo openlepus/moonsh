@@ -58,13 +58,26 @@ jobs:
           version: stable
       - run: moon fmt --check . .github/scripts/*.mbtx
       - run: moon info && git diff --exit-code -- '*.mbti'
-      - name: Verify the line coverage badge
+      - name: Measure line coverage
         run: |
           moon coverage clean
           moon test --target wasm --deny-warn --enable-coverage
-          moon coverage report -f cobertura -p openlepus/moonsh -o _build/coverage.xml
-          moon run --deny-warn .github/scripts/coverage.mbtx
-          git diff --exit-code -- assets/coverage.svg
+          moon coverage report -f coveralls -p openlepus/moonsh -o _build/coveralls.json
+          moon run --deny-warn .github/scripts/summary.mbtx
+      - name: Publish main coverage to Coveralls
+        id: coveralls
+        if: >-
+          github.repository == 'openlepus/moonsh' &&
+          github.event.repository.visibility == 'public' &&
+          github.ref == 'refs/heads/main' &&
+          github.event_name != 'pull_request'
+        timeout-minutes: 2
+        continue-on-error: true
+        env:
+          COVERALLS_REPO_TOKEN: ${{ github.token }}
+        run: moon coverage report -f coveralls -p openlepus/moonsh --send-to coveralls
+      - if: steps.coveralls.outcome == 'failure'
+        run: echo "::warning::Coveralls upload failed. Check the project on Coveralls and rerun this build on main."
       - name: Check the package and release manifest
         run: |
           moon run --deny-warn .github/scripts/prepare.mbtx -- 1.2.3
@@ -106,7 +119,10 @@ jobs:
         with:
           node-version: '26.13.1'
           package-manager-cache: false
-      - run: npm ci --prefix .github/release --ignore-scripts --no-fund --no-audit
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          package_json_file: .github/release/package.json
+      - run: pnpm --dir .github/release install --frozen-lockfile --ignore-scripts
       - name: Publish from Conventional Commits
         env:
           GITHUB_TOKEN: ${{ github.token }}

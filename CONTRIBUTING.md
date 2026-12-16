@@ -19,13 +19,13 @@ Review the generated `.mbti` diff for public API changes. CI runs tests in debug
 
 ## Coverage
 
-Use the stable Wasm toolchain to refresh the line coverage badge. Commit any change to `assets/coverage.svg` with the code. CI regenerates the badge from the aggregate Cobertura counts and rejects a mismatch.
+Use stable Wasm to reproduce the line coverage shown in the CI summary. The [Coveralls badge](https://coveralls.io/github/openlepus/moonsh?branch=main) tracks the latest uploaded report from `main`. Pull requests and local runs keep their reports local.
 
 ```sh
 moon coverage clean
 moon test --target wasm --deny-warn --enable-coverage
-moon coverage report -f cobertura -p openlepus/moonsh -o _build/coverage.xml
-moon run --deny-warn .github/scripts/coverage.mbtx
+moon coverage report -f coveralls -p openlepus/moonsh -o _build/coveralls.json
+moon run --deny-warn .github/scripts/summary.mbtx
 ```
 
 ## Pull requests and releases

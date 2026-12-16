@@ -1,0 +1,42 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
+}
+----
+
+///|
+/// Coveralls marks lines without an execution counter as null.
+async fn main {
+  let report = @json.parse(@fs.read_text("_build/coveralls.json"))
+  guard report is { "source_files": Array(files), .. } else {
+    fail("Missing Coveralls source files")
+  }
+  let mut covered = 0L
+  let mut total = 0L
+  for file in files {
+    guard file is { "coverage": Array(lines), .. } else {
+      fail("Missing Coveralls coverage array")
+    }
+    for line in lines {
+      match line {
+        Null => continue
+        Number(n, ..) if n >= 0 => {
+          total += 1
+          if n > 0 {
+            covered += 1
+          }
+        }
+        _ => fail("Invalid Coveralls execution count")
+      }
+    }
+  }
+  guard total > 0 else { fail("Empty Coveralls report") }
+  let tenths = (covered * 1000 + total / 2) / total
+  let summary = "Line coverage \{tenths / 10}.\{tenths % 10}% (\{covered}/\{total})"
+  println(summary)
+  if @env.get_env_var("GITHUB_STEP_SUMMARY") is Some(path) {
+    @fs.write_text(path, summary + "\n", append=true)
+  }
+}

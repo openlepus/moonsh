@@ -1,0 +1,7 @@
+# semantic-release loads plugins from its own module tree.
+nodeLinker: hoisted
+
+# Moonsh publishes to GitHub and Mooncakes. The unused npm publisher
+# brings its own npm CLI with a separate set of bundled dependencies.
+overrides:
+  "semantic-release>@semantic-release/npm": "-"
