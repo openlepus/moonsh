@@ -9,112 +9,126 @@
 
 [English](https://github.com/openlepus/moonsh/blob/main/README.mbt.md) · 简体中文
 
-**Moonsh 是一个用于组合任务的 MoonBit 库。** 你可以把 Shell 命令和普通 MoonBit 函数组合成可复用的执行计划，先预览，再选择在前台运行或交给任务组执行。同一份代码可以用于本地脚本和 CI。
+**Moonsh 可以把 Shell 命令和 MoonBit 函数组合成一份执行计划。** 比如，昨晚备份的两份文档，今天能完整恢复吗？
 
 ```moonbit nocheck
-let Step(pack) = sh <+ "tar -cf \{archive} -- \{files}"
-let Step(list) = sh <+ "tar -tf \{archive}"
-let Step(hash) = sh[write_checksum]
-let Step(verify) = sh <+ "sha256sum -c \{manifest}"
-let @sh.Run = sh[pack + (list & hash) + verify]
+let backup = archive_docs & hash_originals
+let restore = extract_backup + verify_files
+let @sh.Run = sh[backup + restore]
 ```
 
-用 `+` 表示前一步成功后才能继续，用 `&` 组合可以并行的任务。上例先打包文档，再同时列出归档内容、计算校验和。两项都成功后，最后一步才会校验归档。
+打包和计算校验和都只读取原文件，可以并行执行（`&`）。等两项都成功后，再按顺序解压、逐一核对恢复出来的文件（`+`）。任一步失败，计划就会报错。
 
-Moonsh 通过 `moonbitlang/core/async/process` 直接启动程序。在 Linux 上，使用 **MoonBit 稳定版**即可通过 `moonrun` 运行 Wasm，也可以编译为 Native。浏览器环境无法启动本机进程。CI 还会用 nightly 检查 LLVM 兼容性。
+Moonsh 通过 `moonbitlang/core/async/process` 直接启动程序。在 Linux 上使用 MoonBit 稳定版即可通过 `moonrun` 运行 Wasm，也可以编译为 Native。CI 还会用 nightly 检查 LLVM 兼容性。浏览器环境无法启动本机进程。
 
 ## 快速上手
 
-示例可能用到尚未发布到 Mooncakes 的功能。请在 Linux 上安装 MoonBit 稳定版，检出 `main` 后在仓库根目录运行。两个示例都使用本地样例数据。
+检出 `main` 后，在仓库根目录任选一个示例运行。两个示例都使用本地样例数据，可能用到尚未发布到 Mooncakes 的功能。
 
 ```sh
-moon run --deny-warn cmd/main
-moon run --deny-warn cmd/report
+moon run --deny-warn cmd/verify_backup
+moon run --deny-warn cmd/incident_report
 ```
 
-| 示例 | 主要能力 | `PATH` 中需要的程序 |
-| --- | --- | --- |
-| [文档打包与校验](https://github.com/openlepus/moonsh/tree/main/cmd/main) | 将命令和函数组合成计划，预览后执行打包、查看和校验。 | `tar`、`sha256sum` |
-| [访问日志统计](https://github.com/openlepus/moonsh/tree/main/cmd/report) | 同时启动三条管道，取回各自的输出，汇总为一行报告。 | `printf`、`cut`、`sort` |
+### 两份文档都能从备份中完整恢复吗？
 
-### 文档打包与校验
-
-示例用 `@sh` 作为 Moonsh 的别名，用 MoonBit 的文件 API 管理临时文件。在可执行包的 `moon.pkg` 中加入以下内容。
+[备份恢复演练](https://github.com/openlepus/moonsh/tree/main/cmd/verify_backup)需要 `tar` 和 `sha256sum`。程序在临时目录中创建 `guide.md` 和 `release notes.md`，模拟备份，再解压到空目录。两行 `OK` 表示恢复出来的两份文档都与原件一致。文件丢失或内容变化都会让最后一步失败。程序退出时会清理临时文件。
 
 ```text
-import {
-  "openlepus/moonsh" @sh,
-  "moonbitlang/core/async/fs",
-}
-
-pkgtype(kind: "executable")
+sequence
+  parallel
+    Back up both documents
+      $ tar -cf ../docs.tar -- <args>
+    Record original checksums [MoonBit]
+  sequence
+    Restore into an empty directory
+      $ tar -xf ../docs.tar
+    Compare restored files with the originals
+      $ sha256sum -c ../original.sha256
+guide.md: OK
+'release notes.md': OK
+Backup verified. Both restored documents match the originals.
 ```
 
-程序先在临时目录中写入两个文件。文件名数组会展开为两个参数，含空格的 `release notes.txt` 依然是一个完整的参数。具名函数用 `Text` 获取包含末尾换行符的校验结果，再写入校验文件。
+预览会在执行前列出每个步骤的名称。MoonBit 函数读取**原始文档**生成校验清单，最后一条命令用它逐一核对解压后的文件。文件列表通过插值传入，含空格的 `release notes.md` 仍是一个完整的参数。
+
+[可执行包](https://github.com/openlepus/moonsh/blob/main/cmd/verify_backup/moon.pkg)导入 `"openlepus/moonsh" @sh`、`async/fs` 和 `async/stdio`，源码中用 `using @sh {type Step, type Text}` 引入两种结果类型。
 
 ```moonbit nocheck
 ///|
-using @sh {type Step, type Text}
+fn restore_check(shell : @sh.Shell, root : String) -> @sh.Plan raise {
+  let source = shell.at(root + "/source")
+  let restored = shell.at(root + "/restored")
+  let files = ["guide.md", "release notes.md"]
 
-///|
-async fn demo(shell : @sh.Shell) -> Unit {
-  let dir = @fs.tmpdir(prefix="moonsh-bundle")
-  defer @fs.remove(dir, recursive=true)
-  let sh = shell.at(dir)
-  let files = ["guide.txt", "release notes.txt"]
-  @fs.write_text(dir + "/" + files[0], "Getting started\n")
-  @fs.write_text(dir + "/" + files[1], "What's new\n")
-
-  let archive = "docs bundle.tar"
-  let manifest = archive + ".sha256"
-  async fn write_checksum() -> Unit {
-    let Text(sum) = sh <+ "sha256sum -- \{archive}"
-    @fs.write_text(dir + "/" + manifest, sum)
+  async fn write_manifest(paths : Array[String]) -> Unit {
+    let Text(checksums) = source <+ "sha256sum -- \{paths}"
+    @fs.write_text(root + "/original.sha256", checksums)
   }
 
-  let Step(pack) = sh <+ "tar -cf \{archive} -- \{files}"
-  let Step(list) = sh <+ "tar -tf \{archive}"
-  let Step(hash) = sh[write_checksum]
-  let Step(verify) = sh <+ "sha256sum -c \{manifest}"
-  let plan = pack + (list & hash) + verify
-  println(plan.preview())
-  let @sh.Run = sh[plan]
-}
-
-///|
-async fn main {
-  @sh.script <| demo
+  let Step(archive_docs) = source.stage("Back up both documents") <+
+    "tar -cf ../docs.tar -- \{files}"
+  let hash_originals = @sh.action(
+    "Record original checksums", write_manifest, files,
+  )
+  let Step(extract_backup) = restored.stage("Restore into an empty directory") <+
+    "tar -xf ../docs.tar"
+  let Step(verify_files) = restored.stage(
+    "Compare restored files with the originals",
+  ) <+
+    "sha256sum -c ../original.sha256"
+  (archive_docs & hash_originals) + (extract_backup + verify_files)
 }
 ```
 
-预览用 `<arg>` 表示归档文件名，用 `<args>` 表示文件列表。实际运行会打印两个文件名和校验结果。文件缺失或校验失败会让脚本报错。无论成功还是失败，`defer` 都会清理临时目录。
+### 服务器报错，应该先查哪个接口？
 
-### 并行统计访问日志
+[故障排查报告](https://github.com/openlepus/moonsh/tree/main/cmd/incident_report)需要 `printf`、`cut`、`sort` 和 `wc`。这一分钟有 7 次请求，其中一个客户端重试了结账请求，还有一次图标请求返回 404。报告统计 5xx 响应次数、受影响的客户端数量，并找出失败次数最多的接口。
 
-第二个示例通过 `using @sh {type Job, wait}` 引入所需的类型和函数。每行日志按制表符分隔，依次记录客户端、路径和 HTTP 状态码。在第一次 `wait` 之前启动全部三条管道，每个 `Job` 都会捕获对应管道的输出。
+```text
+HTTP 5xx responses    4 of 7
+Affected clients      3
+Check first           /api/checkout
+Failures on route     3
+Clients on route      2
+```
+
+建议先查 `/api/checkout`。4 次服务器错误中有 3 次发生在这个接口，影响了 2 个不同的客户端。重试会增加失败次数，同一个客户端只计一次。404 不计入服务器错误。如果没有 5xx，程序直接报告结果，跳过后续管道。
+
+每行日志用制表符分隔时间、客户端、路径和状态码。示例用 `using @sh {type Job, wait}` 导入任务类型和等待函数。MoonBit 先筛出失败请求，再启动三个后台任务，分别对失败路径排序、统计受影响的客户端数量、列出不重复的客户端和路径组合。第一次 `wait` 之前，三条管道都已启动。样例数据很小，可以作为命令参数传入。大型日志适合从文件流式读取。
 
 ```moonbit nocheck
 ///|
-async fn report(sh : @sh.Shell, rows : Array[String]) -> String {
-  // Each row is one argument. Launch all three queries before waiting.
+async fn incident_report(shell : @sh.Shell, rows : Array[String]) -> String {
+  let failures = rows.filter(is_server_error)
+  if failures.is_empty() {
+    return "No HTTP 5xx responses. Requests checked = \{rows.length()}"
+  }
+
+  // Keep retries in the request count, but count each affected client once.
+  let sh = shell.env({ "LC_ALL": "C" })
   let format = "%s\n"
-  let Job(clients) = sh <+ "printf \{format} \{rows} | cut -f1 | sort -u"
-  let Job(routes) = sh <+ "printf \{format} \{rows} | cut -f2 | sort -u"
-  let Job(statuses) = sh <+ "printf \{format} \{rows} | cut -f3"
-  let users = (wait <| clients).split("\n").count_if(s => !s.is_empty())
-  let paths = (wait <| routes).split("\n").count_if(s => !s.is_empty())
-  let errors = (wait <| statuses).split("\n").count_if(s => s.has_prefix("5"))
-  "requests=\{rows.length()} clients=\{users} routes=\{paths} server_errors=\{errors}"
+  let Job(failed_routes) = sh <+ "printf \{format} \{failures} | cut -f3 | sort"
+  let Job(affected_clients) = sh <+
+    "printf \{format} \{failures} | cut -f2 | sort -u | wc -l"
+  let Job(clients_by_route) = sh <+
+    "printf \{format} \{failures} | cut -f2,3 | sort -u"
+
+  let (endpoint, peak) = most_frequent_failure(wait <| failed_routes)
+  let affected = (wait <| affected_clients).trim()
+  let pairs = wait <| clients_by_route
+  let impacted = pairs
+    .split("\n")
+    .count_if(pair => pair.has_suffix("\t\{endpoint}"))
+  (
+    $|HTTP 5xx responses    \{failures.length()} of \{rows.length()}
+    $|Affected clients      \{affected}
+    $|Check first           \{endpoint}
+    $|Failures on route     \{peak}
+    $|Clients on route      \{impacted}
+  )
 }
 ```
-
-示例中的六条请求会得到以下统计结果。
-
-```text
-requests=6 clients=3 routes=4 server_errors=2
-```
-
-这里的数据量很小，可以直接通过参数传入。处理大型日志时，建议把文件路径交给命令行工具，流式读取数据。两个示例都使用普通 MoonBit 语法，配好导入和 `async fn main` 入口后也能用在 `.mbtx` 脚本中。
 
 ## 选择执行方式和结果
 
@@ -122,15 +136,15 @@ requests=6 clients=3 routes=4 server_errors=2
 
 | 用途 | 命令 | 具名函数 | 计划 |
 | --- | --- | --- | --- |
-| 描述待执行的任务 | `let Step(p) = sh <+ "tar -tf \{archive}"` | `let Step(p) = sh[write_checksum]` | `let Step(p) = sh[plan]` |
-| 执行并等待完成 | `let @sh.Run = sh <+ "tar -tf \{archive}"` | `let @sh.Run = sh[write_checksum]` | `let @sh.Run = sh[plan]` |
-| 启动后台任务 | `let Spawn(t) = sh <+ "tar -tf \{archive}"` | `let Spawn(t) = sh[write_checksum]` | `let Spawn(t) = sh[plan]` |
+| 描述待执行的任务 | `let Step(p) = sh <+ "tar -tf \{archive}"` | `let Step(p) = sh[verify_guide]` | `let Step(p) = sh[plan]` |
+| 执行并等待完成 | `let @sh.Run = sh <+ "tar -tf \{archive}"` | `let @sh.Run = sh[verify_guide]` | `let @sh.Run = sh[plan]` |
+| 启动后台任务 | `let Spawn(t) = sh <+ "tar -tf \{archive}"` | `let Spawn(t) = sh[verify_guide]` | `let Spawn(t) = sh[plan]` |
 
 `Step` 只保存任务描述。预览不会启动命令，也不会调用具名函数。每次运行计划都会重新执行任务，重复调用 `wait <| t` 则会得到同一个任务的结果。即使丢弃了任务句柄，脚本退出前也会等待未完成的任务。任务失败时，同组的其他任务会被取消。
 
-`sh[write_checksum]` 接受类型为 `async () -> Unit` 的具名函数。函数可以捕获局部变量，也可以运行其他命令。构造计划时可以计算不产生副作用的输入，把有副作用的操作留在函数体内。如果计划捕获了当前脚本的接收者 `sh`，就必须在该脚本的作用域内执行完毕。只包含独立命令的计划可以在作用域结束后继续使用。
+`sh[verify_guide]` 接受类型为 `async () -> Unit` 的具名函数。函数可以捕获局部变量，也可以运行其他命令。构造计划时可以计算不产生副作用的输入，把有副作用的操作留在函数体内。如果计划捕获了当前脚本的接收者 `sh`，就必须在该脚本的作用域内执行完毕。只包含独立命令的计划可以在作用域结束后继续使用。
 
-动态生成的任务列表可以用 `@sh.seq(steps)` 或 `@sh.par(steps)` 组合。两者都会在构造时复制列表。每次提交的计划默认最多同时执行两个任务，可用 `@sh.script(demo, jobs=4)` 或 `plan.run(jobs=4)` 调整。每个单独的 `Spawn` 都会启动一次独立运行。要让多个任务共享同一并发上限，请先组合，再提交整个计划。
+动态生成的任务列表可以用 `@sh.seq(steps)` 或 `@sh.par(steps)` 组合。两者都会在构造时复制列表。每次提交的计划默认最多同时执行两个任务，可用 `@sh.script(verify_backup, jobs=4)` 或 `plan.run(jobs=4)` 调整。每个单独的 `Spawn` 都会启动一次独立运行。要让多个任务共享同一并发上限，请先组合，再提交整个计划。
 
 ### 等待任务完成
 
@@ -152,7 +166,7 @@ async test "extract a route while checking the request status" {
 
 `Await` 绑定的值类型为 `String?`。等待 `Job` 得到 `Some(text)`，输出为空时得到 `Some("")`。等待 `Spawn` 得到 `None`。要直接取得原本的 `String` 或 `Unit`，可以用 `wait <| task`。
 
-`Await` 用于索引表达式。对 `sh[plan]` 或 `sh[build]` 使用时，它会像 `Run` 一样执行任务并等待完成，结果为 `None`。要直接捕获 `sh <+ "…"` 的输出，请使用 `Line` 或 `Text`。
+`Await` 用于索引表达式。对 `sh[plan]` 或 `sh[verify_guide]` 使用时，它会像 `Run` 一样执行任务并等待完成，结果为 `None`。要直接捕获 `sh <+ "…"` 的输出，请使用 `Line` 或 `Text`。
 
 ### 命令返回值
 
@@ -172,7 +186,7 @@ async test "extract a route while checking the request status" {
 
 ## 为执行阶段命名
 
-在脚本中用 `sh.stage("Copy guide")` 给命令命名。在同步辅助函数中，可先用 `@sh.context()` 创建上下文，再写 `ctx["Prepare"]`。两种写法得到的都是 `@sh.Plan`，可以直接与 MoonBit 函数任务组合。预览和错误信息都会显示阶段名称。
+在脚本中用 `sh.stage("Copy the user guide")` 给命令命名。在同步辅助函数中，可先用 `@sh.context()` 创建上下文，再写 `ctx["Create distribution directory"]`。两种写法得到的都是 `@sh.Plan`，可以直接与 MoonBit 函数任务组合。预览和错误信息都会显示阶段名称。
 
 ```mbt check
 ///|
@@ -182,24 +196,28 @@ async test "stage a document and verify its contents in MoonBit" {
   let ctx = @sh.context().at(dir)
   let name = "user guide.md"
   @fs.write_text(dir + "/" + name, "# Guide\n")
-  let prepare : @sh.Plan = ctx["Prepare"] <+ "mkdir -p dist"
-  async fn verify() -> Unit {
+  let create_dist : @sh.Plan = ctx["Create distribution directory"] <+
+    "mkdir -p dist"
+  async fn verify_guide() -> Unit {
     assert_eq(@fs.read_text(dir + "/dist/" + name), "# Guide\n")
   }
 
-  async fn stage(shell : @sh.Shell) -> Unit {
+  async fn stage_user_guide(shell : @sh.Shell) -> Unit {
     let sh = shell.at(dir)
-    let copy : @sh.Plan = sh.stage("Copy guide") <+ "cp -- \{name} dist/"
-    let @sh.Step(check) = sh[verify]
-    let plan = prepare + copy + check
-    assert_true(plan.preview().contains("Copy guide"))
-    assert_false(plan.preview().contains(name))
+    let copy_guide : @sh.Plan = sh.stage("Copy the user guide") <+
+      "cp -- \{name} dist/"
+    let @sh.Step(check_contents) = sh[verify_guide]
+    let stage_for_distribution = create_dist + copy_guide + check_contents
+    assert_true(
+      stage_for_distribution.preview().contains("Copy the user guide"),
+    )
+    assert_false(stage_for_distribution.preview().contains(name))
     assert_false(@fs.exists(dir + "/dist"))
-    let @sh.Spawn(job) = sh[plan]
-    @sh.wait(job)
+    let @sh.Spawn(staging) = sh[stage_for_distribution]
+    let @sh.Await(_) = sh[staging]
   }
 
-  @sh.script(stage)
+  @sh.script(stage_user_guide)
 }
 ```
 
@@ -257,13 +275,18 @@ async test "check a list of deliverables under a shared deadline" {
   defer @fs.remove(dir, recursive=true)
   let ctx = @sh.context().at(dir)
   let checks : Array[@sh.Plan] = []
-  for file in ["guide.md", "notes.md", "index.md"] {
+  for
+    (file, label) in [
+      ("guide.md", "Check the user guide"),
+      ("notes.md", "Check release notes"),
+      ("index.md", "Check the documentation index"),
+    ] {
     @fs.write_text(dir + "/" + file, "# Documentation\n")
-    checks.push(ctx["Nonempty file"] <+ "test -s \{file}")
+    checks.push(ctx[label] <+ "test -s \{file}")
   }
-  let plan = @sh.par(checks).within(3000)
-  assert_true(plan.preview().contains("test -s <arg>"))
-  plan.run(jobs=2)
+  let validate_docs = @sh.par(checks).within(3000)
+  assert_true(validate_docs.preview().contains("test -s <arg>"))
+  validate_docs.run(jobs=2)
 }
 ```
 
@@ -280,10 +303,10 @@ Moonsh 使用编译器为 `<+` 生成的插值回调。请立即绑定每个模�
 本地和[工作流步骤](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idsteps)可以运行同一个程序。检出仓库并安装 MoonBit 稳定版后，下面的步骤会运行当前检出版本中的示例。
 
 ```yaml
-- name: Verify a documentation bundle
-  run: moon run --deny-warn cmd/main
-- name: Summarize a sample access log
-  run: moon run --deny-warn cmd/report
+- name: Restore and verify a documentation backup
+  run: moon run --deny-warn cmd/verify_backup
+- name: Locate the route with the most HTTP 5xx responses
+  run: moon run --deny-warn cmd/incident_report
 ```
 
 在自己的项目中，将路径替换为自动化任务所在的包或 `.mbtx` 文件。让错误向上传播，运行器才能将步骤标记为失败。运行器矩阵、权限、密钥和发布环境由 Actions 管理。用 Moonsh 编排单个作业内的依赖和并发。需要分别显示检查状态时，请拆成多个步骤。
@@ -295,7 +318,7 @@ Moonsh 使用编译器为 `<+` 生成的插值回调。请立即绑定每个模�
 | 当前写法 | 原因 | 可重新评估的条件 |
 | --- | --- | --- |
 | `sh <+ "echo \{value}"` | 写入器分别接收字面文本和带类型的值。`[]` 中的普通字符串插值会丢失参数边界。 | 参数位置支持能保留每一处插值的类型化模板字面量 |
-| `sh[write_checksum]` 和 `sh[plan]` | 裸函数类型无法直接实现自定义 trait。MoonBit 可以将函数隐式包装进单字段结构体，让同一索引同时支持函数和计划。 | 函数类型可实现 trait，或能按参数类型重载索引 |
+| `sh[verify_guide]` 和 `sh[plan]` | 裸函数类型无法直接实现自定义 trait。MoonBit 可以将函数隐式包装进单字段结构体，让同一索引同时支持函数和计划。 | 函数类型可实现 trait，或能按参数类型重载索引 |
 | `sh.stage("label")` | 脚本接收者的索引用于函数和计划。上下文只负责构造任务描述，可以用 `ctx["label"]` 设置名称。 | 同一接收者可以为字符串标签额外重载索引 |
 | `let @sh.Run`、`wait <\| task` | 单独导入枚举类型不会将构造器带入作用域。`await` 是保留字。 | 支持导入构造器或提供原生等待任务的表达式 |
 | `a + (b & c)`、`seq(steps)` | 严格警告模式下，混用运算符需要显式分组。列表可以容纳任意数量的步骤。 | 混用运算符时可以无歧义地分组，或支持用户定义的变长参数 |
