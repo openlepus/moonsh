@@ -41,7 +41,7 @@ moon run --deny-warn cmd/report
 
 ### 从 v0.1.2 迁移
 
-导入路径保持不变。将脚本回调的参数改为 `sh : @sh.Shell`，用 `sh.stage("label")` 给命令命名。用 `Step` 构造计划，用 `+` 和 `&` 组合，在异步函数里调用 `plan.preview()`。在 `@sh.script` 中通过 `Spawn` 或 `Job` 启动任务，用 `@sh.wait(task)` 获取结果。对于已经保存的命令，可按需调用 `cmd.run() |> ignore`、`@sh.capture(cmd)` 或 `@sh.ok(cmd)`。
+导入路径保持不变。将脚本回调的参数改为 `sh : @sh.Shell`，用 `sh.stage("label")` 给命令命名。用 `Step` 构造计划，用 `+` 和 `&` 组合，在异步函数里调用 `plan.preview()`。在 `@sh.script` 中通过 `Spawn` 或 `Job` 启动任务。它们绑定的类型已从 `@async.Task` 改为 Moonsh 的 `Handle`。用 `@sh.wait(task)` 或 [`Await` 解构](#等待任务完成)获取结果。对于已经保存的命令，可按需调用 `cmd.run() |> ignore`、`@sh.capture(cmd)` 或 `@sh.ok(cmd)`。
 
 ### 文档打包与校验
 
@@ -124,7 +124,7 @@ requests=6 clients=3 routes=4 server_errors=2
 
 ## 选择执行方式和结果
 
-等号左侧的模式决定返回什么结果。三种输入都支持以下三种模式。
+等号左侧的模式决定返回什么结果。命令、具名函数和计划都支持以下三种模式。
 
 | 用途 | 命令 | 具名函数 | 计划 |
 | --- | --- | --- | --- |
@@ -137,6 +137,28 @@ requests=6 clients=3 routes=4 server_errors=2
 `sh[write_checksum]` 接受类型为 `async () -> Unit` 的具名函数。函数可以捕获局部变量，也可以运行其他命令。构造计划时可以计算不产生副作用的输入，把有副作用的操作留在函数体内。如果计划捕获了当前脚本的接收者 `sh`，就必须在该脚本的作用域内执行完毕。只包含独立命令的计划可以在作用域结束后继续使用。
 
 动态生成的任务列表可以用 `@sh.seq(steps)` 或 `@sh.par(steps)` 组合。两者都会在构造时复制列表。每次提交的计划默认最多同时执行两个任务，可用 `@sh.script(demo, jobs=4)` 或 `plan.run(jobs=4)` 调整。每个单独的 `Spawn` 都会启动一次独立运行。要让多个任务共享同一并发上限，请先组合，再提交整个计划。
+
+### 等待任务完成
+
+用 `using @sh {type Await}` 导入后，就能写 `let Await(result) = sh[task]`。重复等待同一个句柄不会重新启动任务。即使忽略结果，任务失败时错误仍会向上传播。
+
+```mbt check
+///|
+async test "extract a route while checking the request status" {
+  let row = "alice\t/docs\t200"
+  @sh.script(sh => {
+    let @sh.Job(route) = sh <+ "printf %s \{row} | cut -f2"
+    let @sh.Spawn(check) = sh <+ "printf %s \{row} | cut -f3 | grep -qx 200"
+    let @sh.Await(path) = sh[route]
+    let @sh.Await(_) = sh[check]
+    assert_eq(path, Some("/docs\n"))
+  })
+}
+```
+
+`Await` 绑定的值类型为 `String?`。等待 `Job` 得到 `Some(text)`，输出为空时得到 `Some("")`。等待 `Spawn` 得到 `None`。要直接取得原本的 `String` 或 `Unit`，可以用 `wait <| task`。
+
+`Await` 用于索引表达式。对 `sh[plan]` 或 `sh[build]` 使用时，它会像 `Run` 一样执行任务并等待完成，结果为 `None`。要直接捕获 `sh <+ "…"` 的输出，请使用 `Line` 或 `Text`。
 
 ### 命令返回值
 
