@@ -25,7 +25,7 @@ Moonsh uses `moonbitlang/core/async/process` to launch programs directly. It sup
 
 ## Quick start
 
-Run both examples from a checkout of `main` with stable MoonBit on Linux. They use synthetic inputs and need no network access.
+Run these examples from the root of a `main` checkout with stable MoonBit on Linux. They use local sample data and may use features that have yet to reach Mooncakes.
 
 ```sh
 moon run --deny-warn cmd/main
@@ -36,12 +36,6 @@ moon run --deny-warn cmd/report
 | --- | --- | --- |
 | [Documentation bundle](https://github.com/openlepus/moonsh/tree/main/cmd/main) | Preview and run a mixed plan. Create, inspect and verify an archive. | `tar`, `sha256sum` |
 | [Access log report](https://github.com/openlepus/moonsh/tree/main/cmd/report) | Launch three pipelines, collect their output and summarize the results. | `printf`, `cut`, `sort` |
-
-**Version note.** These examples use the breaking API changes on `main`. Until the next [on-demand release](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md#publish-a-batch), use a checkout to try them. For the published package installed with `moon add openlepus/moonsh`, see the [v0.1.2 guide](https://github.com/openlepus/moonsh/blob/v0.1.2/README.mbt.md).
-
-### Migrating from v0.1.2
-
-Keep the same package import. Change the callback parameter to `sh : @sh.Shell` and use `sh.stage("label")` for named commands. Build plans with `Step`, combine them with `+` and `&`, and call `plan.preview()` inside an async function. Use `Spawn` or `Job` inside `@sh.script` and retrieve results with `@sh.wait(task)`. For a stored command, use `cmd.run() |> ignore`, `@sh.capture(cmd)` or `@sh.ok(cmd)`.
 
 ### Build and verify a documentation bundle
 
@@ -124,7 +118,7 @@ This example passes a small sample as arguments. For a large log, pass its path 
 
 ## Choose the result
 
-The left-hand pattern selects a result. These three modes work for all inputs.
+The left-hand pattern selects a result. Commands, named functions and plans share three modes.
 
 | Intent | Command | Named function | Plan |
 | --- | --- | --- | --- |
@@ -137,6 +131,28 @@ The left-hand pattern selects a result. These three modes work for all inputs.
 Use a named `async () -> Unit` function for `sh[write_checksum]`. It can capture local values or run other commands. Evaluate pure inputs while constructing a plan and keep effects inside the function. A plan that captures a live receiver must finish inside its script scope. Plans containing only independent commands can outlive the scope.
 
 Use `@sh.seq(steps)` and `@sh.par(steps)` for dynamic lists. Both copy the list at construction. The default job limit is two per submitted plan. Set it with `@sh.script(demo, jobs=4)` or `plan.run(jobs=4)`. A separate `Spawn` starts its own run. To enforce one budget, compose the tasks first and submit the entire plan.
+
+### Wait for a task
+
+Import `using @sh {type Await}` to write `let Await(result) = sh[task]`. Waiting on a handle observes the same execution every time. Task failures propagate even when you discard the result.
+
+```mbt check
+///|
+async test "extract a route while checking the request status" {
+  let row = "alice\t/docs\t200"
+  @sh.script(sh => {
+    let @sh.Job(route) = sh <+ "printf %s \{row} | cut -f2"
+    let @sh.Spawn(check) = sh <+ "printf %s \{row} | cut -f3 | grep -qx 200"
+    let @sh.Await(path) = sh[route]
+    let @sh.Await(_) = sh[check]
+    assert_eq(path, Some("/docs\n"))
+  })
+}
+```
+
+`Await` binds a `String?`. A `Job` yields `Some(text)`, including `Some("")` for empty output. A `Spawn` yields `None`. To get the original `String` or `Unit` directly, use `wait <| task`.
+
+`Await` works with indexed inputs. Applied to `sh[plan]` or `sh[build]`, it runs the work like `Run` and yields `None`. For direct command capture with `sh <+ "…"`, use `Line` or `Text`.
 
 ### Command results
 

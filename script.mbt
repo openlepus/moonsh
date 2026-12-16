@@ -97,10 +97,10 @@ pub(all) struct Line(String)
 pub(all) struct Text(String)
 
 ///|
-pub(all) struct Spawn(@async.Task[Unit])
+pub(all) struct Spawn(Handle[Unit])
 
 ///|
-pub(all) struct Job(@async.Task[String])
+pub(all) struct Job(Handle[String])
 
 ///|
 /// Only intermediate interpolation fragments are Unit.
@@ -153,13 +153,15 @@ pub impl Mode for Text with fn dispatch(sh, piece) {
 ///|
 pub impl Mode for Spawn with fn dispatch(sh, piece) {
   let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
-  Spawn(sh.state.group.spawn(() => cmd.run() |> ignore))
+  let task = sh.state.group.spawn(() => cmd.run() |> ignore)
+  Spawn(started(task, _ => None))
 }
 
 ///|
 pub impl Mode for Job with fn dispatch(sh, piece) {
   let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
-  Job(sh.state.group.spawn(() => capture(cmd)))
+  let task = sh.state.group.spawn(() => capture(cmd))
+  Job(started(task, text => Some(text)))
 }
 
 ///|

@@ -1,57 +1,112 @@
 ///|
-/// Waiting again observes the same completion.
-pub async fn[A] wait(task : @async.Task[A]) -> A {
-  task.wait()
+/// A handle stores the task that has already started. Reusing it never
+/// recreates the command. Only the indexed Await pattern needs optional text.
+struct Running[A] {
+  task : @async.Task[A]
+  output : (A) -> String?
 }
 
 ///|
-/// A named function becomes an action. A plan already describes its work.
+pub type Handle[A] = Input[Running[A]]
+
+///|
+fn[A] started(task : @async.Task[A], output : (A) -> String?) -> Handle[A] {
+  let running = Running::{ task, output, }
+  Input(() => running)
+}
+
+///|
+/// Keep the task's original result type for wait <| task.
+#as_free_fn(wait)
+pub async fn[A] Input::wait(self : Handle[A]) -> A {
+  self().task.wait()
+}
+
+///|
+/// Captured stdout (even the empty string) or None for a live-output task.
+pub(all) struct Await(String?)
+
+///|
+/// A pending plan can be run repeatedly. A handle only observes its task.
+enum Request {
+  Ready(Plan)
+  Observe(async () -> String?)
+}
+
+///|
+fn Request::step(self : Request) -> Plan {
+  match self {
+    Ready(p) => p
+    Observe(read) => plan(Action("Await", () => read() |> ignore))
+  }
+}
+
+///|
 pub trait Lift {
-  fn lift(Input[Self]) -> Plan
+  fn lift(Input[Self]) -> Request
 }
 
 ///|
 pub impl Lift for Unit with fn lift(f) {
-  plan(Action("Function", () => f()))
+  Ready(plan(Action("Function", () => f())))
 }
 
 ///|
 pub impl Lift for Node with fn lift(p) {
-  p
+  Ready(p)
 }
 
 ///|
-/// Select Step, Run or Spawn for an indexed input.
+pub impl[A] Lift for Running[A] with fn lift(handle) {
+  Observe(() => {
+    let running = handle()
+    (running.output)(running.task.wait())
+  })
+}
+
+///|
+/// Select the effect from the result pattern of sh[input].
 pub trait Submit {
-  async fn submit(Shell, Plan) -> Self
+  async fn submit(Shell, Request) -> Self
 }
 
 ///|
-pub impl Submit for Step with fn submit(_, p) {
-  Step(p)
+pub impl Submit for Step with fn submit(_, request) {
+  Step(request.step())
 }
 
 ///|
-pub impl Submit for Run with fn submit(sh, p) {
-  p.run(jobs=sh.state.jobs)
+pub impl Submit for Await with fn submit(sh, request) {
+  match request {
+    Observe(read) => Await(read())
+    Ready(p) => {
+      p.run(jobs=sh.state.jobs)
+      Await(None)
+    }
+  }
+}
+
+///|
+pub impl Submit for Run with fn submit(sh, request) {
+  let Await(_) = Submit::submit(sh, request)
   Run
 }
 
 ///|
 /// An action can use its receiver after the body returns. A plain child
 /// process cannot, so only submitted plans need to extend the lifetime.
-pub impl Submit for Spawn with fn submit(sh, p) {
+pub impl Submit for Spawn with fn submit(sh, request) {
+  let p = request.step()
   let state = sh.state
   state.owners += 1
-  Spawn(
-    state.group.spawn(() => {
-      defer {
-        state.owners -= 1
-      }
-      p.run(jobs=state.jobs)
-      sh.check_finished()
-    }),
-  )
+  let task = state.group.spawn(() => {
+    defer {
+      state.owners -= 1
+    }
+    p.run(jobs=state.jobs)
+    sh.check_finished()
+  })
+  Spawn(started(task, _ => None))
 }
 
 ///|

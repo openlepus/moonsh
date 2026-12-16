@@ -2,7 +2,6 @@
 package "openlepus/moonsh"
 
 import {
-  "moonbitlang/core/async",
   "moonbitlang/core/async/process",
 }
 
@@ -23,8 +22,6 @@ pub fn seq(ArrayView[Input[Node]]) -> Input[Node]
 
 pub fn step(String, @process.Cmd) -> Input[Node]
 
-pub async fn[A] wait(@async.Task[A]) -> A
-
 // Errors
 pub suberror OutputTooLarge {
   OutputTooLarge(Int32)
@@ -41,6 +38,9 @@ pub suberror StageError {
 pub impl Show for StageError
 
 // Types and methods
+pub(all) struct Await(String?)
+pub impl Submit for Await
+
 pub(all) struct Cmd(@process.Cmd)
 pub impl Mode for Cmd
 pub impl PartResult for Cmd
@@ -60,6 +60,8 @@ pub fn[A : ShellArg, R : PartResult] Context::write_string_interpolation(Self, A
 pub(all) struct Input[T](async () -> T)
 pub async fn Input::preview(Self[Node]) -> String
 pub async fn Input::run(Self[Node], jobs? : Int32) -> Unit
+#as_free_fn(wait)
+pub async fn[A] Input::wait(Self[Running[A]]) -> A
 pub fn Input::within(Self[Node], Int32) -> Self[Node] raise
 pub impl Add for Input[Node]
 pub impl BitAnd for Input[Node]
@@ -67,7 +69,7 @@ pub impl Mode for Input[Node]
 pub impl PartResult for Input[Node]
 pub impl StageResult for Input[Node]
 
-pub(all) struct Job(@async.Task[String])
+pub(all) struct Job(Input[Running[String]])
 pub impl Mode for Job
 
 pub(all) struct Line(String)
@@ -78,11 +80,16 @@ pub impl Lift for Node
 
 type Part
 
+type Request
+
 pub(all) enum Run {
   Run
 }
 pub impl Mode for Run
 pub impl Submit for Run
+
+type Running[A]
+pub impl[A] Lift for Running[A]
 
 type Shell
 pub fn Shell::accept(Self, ArrayView[Int32]) -> Self raise
@@ -97,7 +104,7 @@ pub async fn[R : Mode] Shell::write_string(Self, String, args_loc~ : ArgsLoc) ->
 #callsite(autofill(args_loc))
 pub async fn[A : ShellArg, R : Mode] Shell::write_string_interpolation(Self, A, args_loc~ : ArgsLoc) -> R
 
-pub(all) struct Spawn(@async.Task[Unit])
+pub(all) struct Spawn(Input[Running[Unit]])
 pub impl Mode for Spawn
 pub impl Submit for Spawn
 
@@ -117,11 +124,13 @@ pub(all) struct Text(String)
 pub impl Mode for Text
 
 // Type aliases
+pub type Handle[A] = Input[Running[A]]
+
 pub type Plan = Input[Node]
 
 // Traits
 pub trait Lift {
-  fn lift(Input[Self]) -> Input[Node]
+  fn lift(Input[Self]) -> Request
 }
 pub impl Lift for Unit
 
@@ -150,5 +159,5 @@ pub trait StageResult {
 pub impl StageResult for Unit
 
 pub trait Submit {
-  async fn submit(Shell, Input[Node]) -> Self
+  async fn submit(Shell, Request) -> Self
 }
