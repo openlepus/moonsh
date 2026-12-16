@@ -20,9 +20,12 @@ Moonsh follows the [MoonBit module layout](https://docs.moonbitlang.com/en/stabl
 | `.` | Composable shell API, command templates, labelled stages and plan scheduler |
 | `cmd/verify_backup/` | Restore a documentation backup and verify each file against its original checksum |
 | `cmd/incident_report/` | Identify the route with the most HTTP 5xx responses and count affected clients |
+| `docs/` | [Design limits and references](docs/design.md) in English and Simplified Chinese |
 | `.github/scripts/` | Standalone MoonBit scripts for CI and release automation |
 
-Keep the examples in [English](README.mbt.md) and [Simplified Chinese](README.zh-CN.md) in sync. Use `*_test.mbt` for public behavior and `*_wbtest.mbt` for package-private code.
+Keep the [English](README.mbt.md) and [Simplified Chinese](README.zh-CN.md) quick starts in sync. Link to the matching language in each example directory. Document the purpose, prerequisites, run command, steps and expected output alongside `main.mbt` in `README.md` and `README.zh-CN.md`.
+
+Use `*_test.mbt` for public behavior and `*_wbtest.mbt` for package-private code.
 
 ## Local checks
 
@@ -39,7 +42,7 @@ moon run --deny-warn .github/scripts/examples.mbtx
 moon package --list
 ```
 
-Review the generated `.mbti` diff for public API changes. CI tests debug and release builds, runs both examples and checks the package. The README test blocks run with the library tests. The examples script compares both guides and checks both workflow functions against their sources. Both executables stay out of the published library.
+Review the generated `.mbti` diff for public API changes. CI tests debug and release builds, runs both examples and checks the package. The README test block and `usage_test.mbt` run with the library tests. The examples script checks links from both root guides, compares code blocks across languages and verifies each walkthrough against its `main.mbt`. The examples and design notes stay out of the published package.
 
 ## Coverage
 
