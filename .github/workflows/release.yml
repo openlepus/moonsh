@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview the version and release notes without publishing
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moonsh-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'openlepus/moonsh' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/check.yml
+
+  release:
+    name: Calculate version and release notes
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Even a dry run verifies push access. Only the explicit publish path creates a tag.
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+        with:
+          version: stable
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          package_json_file: .github/release/package.json
+      - run: pnpm --dir .github/release install --frozen-lockfile --ignore-scripts
+      - name: Verify the checked commit is still current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Preview the batch
+        if: github.event.inputs.dry_run != 'false'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: .github/release/node_modules/.bin/semantic-release --dry-run
+      - name: Publish from Conventional Commits
+        if: github.event.inputs.dry_run == 'false'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: .github/release/node_modules/.bin/semantic-release
+      - name: Find the release for this commit, including retries
+        if: github.event.inputs.dry_run == 'false'
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(git tag --points-at HEAD --list 'v[0-9]*')
+          if [[ -n "$tag" ]]; then
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            gh release view "$tag" --json isDraft --jq '.isDraft' | grep -Fx false
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+  mooncakes:
+    name: Publish to Mooncakes
+    needs: release
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.event.inputs.dry_run == 'false' &&
+      needs.release.outputs.tag != ''
+    environment: mooncakes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+        with:
+          version: stable
+      - name: Verify the release version
+        id: registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          gh release view "$TAG" --json isDraft --jq '.isDraft' | grep -Fx false
+          version="${TAG#v}"
+          moon run --deny-warn .github/scripts/prepare.mbtx -- "$version"
+          if moon view "openlepus/moonsh@$version" >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish as openlepus
+        if: steps.registry.outputs.published != 'true'
+        env:
+          MOONCAKES_CREDENTIALS_JSON: ${{ secrets.MOONCAKES_CREDENTIALS_JSON }}
+        run: |
+          umask 077
+          trap 'rm -f "$HOME/.moon/credentials.json"' EXIT
+          printf '%s' "$MOONCAKES_CREDENTIALS_JSON" > "$HOME/.moon/credentials.json"
+          unset MOONCAKES_CREDENTIALS_JSON
+          test "$(moon whoami)" = "Logged in as openlepus"
+          moon publish --dry-run
+          moon publish
