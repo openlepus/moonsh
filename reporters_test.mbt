@@ -56,6 +56,7 @@ async test "nested listeners receive each event once in order and join refresh b
 ///|
 async test "cancellation in a nested factory only finalizes the open prefix" {
   let events = []
+  let elapsed = []
   let work = @sh.task("Never", () => events.push("ran"))
   let started = @semaphore.Semaphore(1, initial_value=0)
   fn opened(name : String) -> @sh.Reporter {
@@ -64,6 +65,7 @@ async test "cancellation in a nested factory only finalizes the open prefix" {
       @sh.listener(on_report=r => {
         if r.cause() is Some(Interrupted) {
           events.push("finish " + name)
+          elapsed.push(r.elapsed_ms())
         }
       })
     }
@@ -82,10 +84,16 @@ async test "cancellation in a nested factory only finalizes the open prefix" {
   @async.with_task_group(group => {
     group.spawn_bg(() => {
       started.acquire()
+      @async.sleep(5)
       group.return_immediately()
     })
-    work.run(reporter=reporters, on_report=_ => events.push("final"))
+    work.run(reporter=reporters, on_report=r => {
+      events.push("final")
+      elapsed.push(r.elapsed_ms())
+    })
   })
+  guard elapsed is [a, b, c] else { fail("Expected three final callbacks") }
+  assert_true(a > 0L && a == b && b == c)
   assert_eq(events, [
     "one", "two", "cleanup", "finish one", "finish two", "final",
   ])

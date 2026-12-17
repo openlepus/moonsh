@@ -49,7 +49,7 @@ pub fn RunInfo::jobs(self : RunInfo) -> Int32 {
 /// Time since admission in milliseconds. A completed task keeps its final
 /// duration. Tasks that have not started or are absent return None.
 pub fn RunInfo::elapsed_ms(self : RunInfo, node : NodeRef) -> Int64? {
-  self.report.elapsed_ms(node)
+  self.report.timer(node).elapsed_ms()
 }
 
 ///|
