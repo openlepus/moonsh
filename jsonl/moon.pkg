@@ -1,0 +1,9 @@
+import {
+  "openlepus/moonsh" @sh,
+}
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/json",
+  "moonbitlang/core/test",
+} for "test"
