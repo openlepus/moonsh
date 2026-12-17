@@ -17,7 +17,9 @@ async test "a stage that handles cancellation cannot start its successor" {
   })
   assert_false(started)
   assert_true(reports is [report] && report.cause() is Some(Interrupted))
-  assert_true(reports[0].entries() is [(_, Cancelled), (_, Skipped)])
+  assert_true(
+    reports[0].entries().map(e => e.1.outcome) is [Cancelled, Skipped],
+  )
 }
 
 ///|
@@ -47,7 +49,7 @@ async test "an error raised while handling cancellation keeps its original type"
   }
   assert_true(failed)
   assert_true(reports is [report] && report.cause() is Some(Interrupted))
-  assert_true(reports[0].entries() is [(_, Cancelled)])
+  assert_true(reports[0].entries() is [(_, { outcome: Cancelled, .. })])
 }
 
 ///|
@@ -96,5 +98,5 @@ async test "external cancellation preserves cleanup errors with live reporting" 
     fail("Expected cleanup before report")
   }
   assert_true(report.cause() is Some(Interrupted))
-  assert_true(report.entries() is [(_, Cancelled)])
+  assert_true(report.entries() is [(_, { outcome: Cancelled, .. })])
 }

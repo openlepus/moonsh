@@ -20,19 +20,19 @@ fn check_terminals(
   assert_true(run.all(e => e["run_id"] == Json(Show::to_string(report.id()))))
   let results = run.filter(e => e["event"] is ("finished" | "skipped"))
   assert_eq(results.length(), report.entries().length())
-  for (node, outcome) in report.entries() {
+  for (node, result) in report.entries() {
     let id = Json(Show::to_string(node.id()))
     guard results.filter(e => e["node_id"] == id) is [entry] else {
       fail("Expected one terminal record per node")
     }
-    let expected : Json = match outcome {
+    let expected : Json = match result.outcome {
       Succeeded => "succeeded"
       Failed(_) => "failed"
       Cancelled => "cancelled"
       Skipped => "skipped"
     }
     assert_true(entry["outcome"] == expected)
-    let duration = match report.duration_ms(node) {
+    let duration = match result.duration_ms {
       Some(ms) => Json::number(ms.to_double())
       None => Json::null()
     }

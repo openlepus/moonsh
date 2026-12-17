@@ -165,7 +165,7 @@ The application selects a plan and defines its own rules. Moonsh schedules the s
 
 Each selected leaf has one outcome and an optional elapsed time in a given submission. An omitted task has no entry. A skipped task has an entry with no duration. Zero milliseconds is a valid measurement. Iteration uses the completed snapshot and never resolves the original plan again. Summing leaf durations double-counts overlapping work.
 
-The [batch result contract](https://github.com/openlepus/moonsh/issues/62) calls for the same `TaskResult` record as [individual lookup](https://github.com/openlepus/moonsh/issues/53). This changes the second element of the `entries()` tuple. Until that change lands, the callback example below uses the existing `(NodeRef, Outcome)` pair.
+Use `report[step]` to look up an original leaf. To read every selected task, iterate over `report.entries()` synchronously. Each pair contains a read-only `NodeRef` and the same `TaskResult` fields available through lookup. The progress event `Finished` still carries an `Outcome`.
 
 ### Reporters
 
@@ -202,8 +202,8 @@ fn show_progress(node : @sh.NodeRef, event : @sh.Progress) -> Unit {
 }
 
 fn show_results(report : @sh.RunReport) -> Unit {
-  for (node, outcome) in report.entries() {
-    println("\{node.label()}: \{outcome}")
+  for (node, result) in report.entries() {
+    println("\{node.label()}: \{result.outcome}")
   }
 }
 

@@ -180,7 +180,7 @@ async test "cancellation unblocks a suspended listener and both process readers"
     fail("Expected cleanup before report")
   }
   assert_true(report.cause() is Some(Interrupted))
-  assert_true(report.entries() is [(_, Cancelled)])
+  assert_true(report.entries() is [(_, { outcome: Cancelled, .. })])
   assert_eq(pipes.length(), 2)
   let remaining = @sh.capture(
     ctx.command("sh", ["-c", "readlink /proc/$PPID/fd/* || :"]),

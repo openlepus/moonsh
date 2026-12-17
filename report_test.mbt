@@ -24,10 +24,10 @@ async test "each submission correlates distinct nodes with every occurrence" {
     let entries = report.entries()
     assert_eq(entries.length(), calls - before)
     assert_eq(entries.map(e => e.0.occurrences().length()), counts)
-    for i, (node, outcome) in entries {
+    for i, (node, result) in entries {
       assert_true(node.id() == nodes[i].id())
-      assert_true(outcome is Succeeded)
-      assert_eq(Show::to_string(outcome), "succeeded")
+      assert_true(result.outcome is Succeeded)
+      assert_eq(Show::to_string(result.outcome), "succeeded")
     }
     entries.clear()
     assert_true(report.outcome(preview.node(p)) is Some(Succeeded))
@@ -60,7 +60,7 @@ async test "one failed command blocks both consumers and preserves the exit code
   }
   assert_eq(failed.occurrences().length(), 2)
   assert_true(report.outcome(failed) is Some(Failed(ExitCode(1))))
-  assert_eq(report.entries().map(e => Show::to_string(e.1)), [
+  assert_eq(report.entries().map(e => Show::to_string(e.1.outcome)), [
     "failed (exit 1)", "skipped", "skipped",
   ])
   for node in report.view().find("Archive") {
@@ -107,11 +107,11 @@ async test "parallel failure reports actual admission and waits for cancellation
   }
   let view = plan.inspect()
   assert_true(report.outcome(view.node(prepare)) is Some(Succeeded))
-  for (node, outcome) in report.entries() {
+  for (node, result) in report.entries() {
     let history = changes.filter(e => e.0 == node.id()).map(e => e.1)
-    match outcome {
+    match result.outcome {
       Skipped => assert_true(history.is_empty())
-      _ => assert_true(history == [Started, Finished(outcome)])
+      _ => assert_true(history == [Started, Finished(result.outcome)])
     }
   }
   for i, worker in workers {
@@ -150,9 +150,9 @@ async test "a deadline names its scope and distinguishes running and queued work
     assert_eq(scope.path(), [1])
     assert_true(scope.kind() is Deadline(80))
     let entries = report.entries()
-    assert_true(entries[0].1 is Succeeded)
-    assert_eq(entries.iter().count_if(e => e.1 is Cancelled), 1)
-    assert_eq(entries.iter().count_if(e => e.1 is Skipped), queued)
+    assert_true(entries[0].1.outcome is Succeeded)
+    assert_eq(entries.iter().count_if(e => e.1.outcome is Cancelled), 1)
+    assert_eq(entries.iter().count_if(e => e.1.outcome is Skipped), queued)
   }
 }
 
@@ -166,7 +166,7 @@ async test "a missing executable reports the OS code without the command or argu
   guard err is @sh.SystemError("Compile", code) else {
     fail("Expected OS error")
   }
-  let outcome = reports[0].entries()[0].1
+  let outcome = reports[0].entries()[0].1.outcome
   assert_true(outcome == Failed(SystemCode(code)))
   assert_eq(Show::to_string(outcome), "failed (OS error \{code})")
 }
@@ -179,7 +179,7 @@ async test "external cancellation produces an interrupted report" {
     stop.run(on_report=r => reports.push(r))
   })
   assert_true(reports is [report] && report.cause() is Some(Interrupted))
-  assert_true(reports[0].entries()[0].1 is Cancelled)
+  assert_true(reports[0].entries()[0].1.outcome is Cancelled)
 }
 
 ///|

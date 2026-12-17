@@ -29,11 +29,11 @@ async test "plain counts shared tasks once and prints the same durations in the 
   plan.run(reporter=plain_to(text => output.push(text)), on_report=report => {
     reports.push(report)
   })
-  guard reports is [report] && report.entries() is [(a, _), (b, _)] else {
+  guard reports is [report] && report.entries() is [(_, a), (_, b)] else {
     fail("Expected one report with two distinct tasks")
   }
-  let first = duration(report.duration_ms(a).unwrap())
-  let second = duration(report.duration_ms(b).unwrap())
+  let first = duration(a.duration_ms.unwrap())
+  let second = duration(b.duration_ms.unwrap())
   let summary = "Run report\n  Load: succeeded  \{first}\n  Save: succeeded  \{second}"
   assert_eq(report_text(report), summary)
   assert_eq(output, [

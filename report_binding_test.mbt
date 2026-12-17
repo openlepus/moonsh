@@ -46,7 +46,9 @@ async test "Report preserves command, launch and deadline errors without a liste
     assert_true(
       @test.expect_error(() => command.check()) is @sh.Exited("Exit", 1),
     )
-    assert_true(command.entries() is [(_, Failed(ExitCode(1))), (_, Skipped)])
+    assert_true(
+      command.entries().map(e => e.1.outcome) is [Failed(ExitCode(1)), Skipped],
+    )
     let @sh.Report(system) = sh[missing]
     assert_true(
       @test.expect_error(() => system.check()) is @sh.SystemError("Missing", _),
@@ -58,7 +60,7 @@ async test "Report preserves command, launch and deadline errors without a liste
     assert_true(
       @test.expect_error(() => timeout.check()) is @sh.TimedOut("Block", 20),
     )
-    assert_true(timeout.entries() is [(_, Cancelled)])
+    assert_true(timeout.entries() is [(_, { outcome: Cancelled, .. })])
     let @sh.Step(ok) = sh <+ "true"
     let @sh.Report(first) = sh[ok]
     let @sh.Report(second) = sh[ok]
@@ -143,5 +145,5 @@ async test "a final action handling cancellation cannot return an interrupted Re
   assert_false(returned)
   guard reports is [report] else { fail("Missing interrupted report") }
   assert_true(report.cause() is Some(Interrupted))
-  assert_true(report.entries() is [(_, Cancelled)])
+  assert_true(report.entries() is [(_, { outcome: Cancelled, .. })])
 }

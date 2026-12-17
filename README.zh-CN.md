@@ -127,7 +127,7 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 | `report.duration_ms(node)` | 读取任务耗时（毫秒），不含排队时间。跳过或未选中的任务没有耗时记录。 |
 | `plan.run(on_progress=show_progress)` | 每个实际执行的节点在开始和结束时分别通知 `(node, Started)` 和 `(node, Finished(outcome))`。跳过的节点不产生事件。 |
 | `plan.run(on_report=show_results)` | 清理结束后调用一次 `show_results(report : @sh.RunReport)`。执行失败时也会交付报告，原有错误继续向上传播。 |
-| `report.entries()`、`report.outcome(node)` | 按执行节点列出结果，或按预览中的节点查询。未选入计划的任务没有记录。 |
+| `report.entries()` | 按计划顺序遍历 `(node, result)`，每个结果包含 `outcome` 和 `duration_ms`。未选入计划的任务没有记录。 |
 | `report.id()`、`report.view()`、`report.cause()` | 获取本次执行的标识和依赖图，定位失败节点、超时范围或外部中断。 |
 | `plan.render(Tree)`、`plan.render(Mermaid)`、`plan.render(Dot)` | 返回任务树或依赖图源码，不执行任务，也不打印结果。 |
 | `plan.preview()`、`plan.inspect()` | 在执行前查看任务树或取得已校验的依赖图。 |

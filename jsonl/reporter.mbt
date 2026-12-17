@@ -62,9 +62,9 @@ pub fn reporter(
         }
       },
       on_report=report => {
-        for (node, outcome) in report.entries() {
-          if outcome is Skipped {
-            send(terminal(id, node, outcome, None))
+        for (node, result) in report.entries() {
+          if result.outcome is Skipped {
+            send(terminal(id, node, result.outcome, result.duration_ms))
           }
         }
         send(finished(id, report.cause()))
