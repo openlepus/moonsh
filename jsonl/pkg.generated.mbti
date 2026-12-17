@@ -6,7 +6,7 @@ import {
 }
 
 // Values
-pub fn reporter((String) -> Unit raise, on_error~ : (Error) -> Unit) -> async (@moonsh.RunInfo) -> @moonsh.Listener noraise
+pub fn reporter((String) -> Unit raise, logs? : Bool, on_error~ : (Error) -> Unit) -> async (@moonsh.RunInfo) -> @moonsh.Listener noraise
 
 // Errors
 

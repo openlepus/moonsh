@@ -4,6 +4,9 @@
 /// Append a single LF per call. The first write failure disables this
 /// destination across all runs using the reporter and calls `on_error` once.
 ///
+/// Set `logs=true` only for trusted destinations. Child text can contain
+/// arbitrary data. Keep unrelated output off the event stream.
+///
 /// ```mbt check
 /// async test {
 ///   let records = []
@@ -18,6 +21,7 @@
 /// ```
 pub fn reporter(
   write_line : (String) -> Unit raise,
+  logs~ : Bool = false,
   on_error~ : (Error) -> Unit,
 ) -> @sh.Reporter {
   let mut broken = false
@@ -36,7 +40,20 @@ pub fn reporter(
     opening["total"] = Json(run.view().nodes().length())
     opening["jobs"] = Json(run.jobs())
     send(opening)
+    let output : async (@sh.NodeRef, @sh.Output) -> Unit noraise = (node, line) => {
+      let kind = match line.stream {
+        Stdout => "stdout"
+        Stderr => "stderr"
+      }
+      let fields = event(id, kind)
+      fields["node_id"] = Json(Show::to_string(node.id()))
+      fields["text"] = Json(line.text)
+      fields["newline"] = Json(line.newline)
+      send(fields)
+    }
+    let on_output = if logs { Some(output) } else { None }
     @sh.listener(
+      on_output?,
       on_progress=(node, progress) => {
         match progress {
           Started => send(task_event(id, "started", node))
