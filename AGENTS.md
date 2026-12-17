@@ -4,7 +4,9 @@ Read [the API guide](README.mbt.md) and [the contribution guide](CONTRIBUTING.md
 
 Changes accumulate on `main`. Merging a PR runs CI only. Use the [on-demand Release workflow](CONTRIBUTING.md#publish-a-batch) on `main` when a maintainer requests a preview or release. Keep dry run enabled for previews. Only disable it with explicit authorization to publish. Leave version calculation, tags and publication to the workflow.
 
-Use stable MoonBit on Linux. Keep nightly confined to the LLVM compatibility job. Use `.mbtx` for MoonBit automation. Keep commands, plans and the script receiver in the root package. Use a single plan type for labelled commands, functions and composition. Put black-box tests in `*_test.mbt` alongside the package they exercise. Keep the root guides focused on a short demo and usage. Link to each walkthrough in its `cmd/` directory. Keep the English and Simplified Chinese guides in sync with each other and the source.
+Use stable MoonBit on Linux. Keep nightly confined to the LLVM compatibility job. Use `.mbtx` for MoonBit automation. Keep commands, plans and the script receiver in the root package. Use a single plan type for labelled commands, functions and composition. Put black-box tests in `*_test.mbt` alongside the package they exercise.
+
+Keep the root guides focused on a short demo and usage. Link to each walkthrough in its `cmd/` directory. Keep the English and Simplified Chinese README files and walkthroughs in sync with the source. Maintain one [design document](docs/design.md) in English. Keep priorities, sequencing and proposals for future work in GitHub Projects.
 
 Preserve argument boundaries, lazy plans, shared job limits and cancellation cleanup. Keep user-supplied arguments out of previews and stage diagnostics. Cover behavior changes with assertions in black-box tests.
 
