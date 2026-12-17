@@ -176,7 +176,7 @@ MoonBit 的 `let` 语句支持[模式匹配](https://docs.moonbitlang.cn/languag
 
 命令模板中的字面量 `|` 连接进程管道，换行分隔顺序执行的命令。例如，`sh <+ "printf %s \{name} | sort"` 中的 `name` 即使包含空格或管道符，仍是一个参数。`String` 和 `Int32` 可嵌入参数，`Array[String]` 必须独占一个参数位置，展开后每个元素对应一个参数。
 
-Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符展开、命令替换或 `&&`。动态程序路径或显式参数列表使用 `sh.command(program, args)`。
+Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符展开、命令替换或 `&&`。动态程序路径或显式参数列表使用 `sh.command(program, args)`。[子进程的 `PATH`](https://github.com/openlepus/moonsh/blob/main/docs/known-issues.md#a-private-path-may-select-the-wrong-program) 不一定影响启动时的程序查找。需要指定可执行文件时，请传入绝对路径。
 
 ## 执行控制
 
@@ -208,4 +208,4 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 - [检查依赖并导出 Mermaid 或 Graphviz DOT](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md)
 - [按 Git 变更选择检查项并验证源码包](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
 
-[设计与参考资料（英文）](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [贡献指南](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)
+[已知问题](https://github.com/openlepus/moonsh/blob/main/docs/known-issues.md) · [设计与参考资料（英文）](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [贡献指南](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)

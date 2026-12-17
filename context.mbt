@@ -69,6 +69,9 @@ pub fn Context::env(
 
 ///|
 /// Create a command from a real program path and argv. No shell string parsing.
+/// Core resolves bare program names. A child PATH override may not affect
+/// that lookup. Pass an absolute path to select a specific executable.
+/// The executable need only exist when the command starts.
 pub fn Context::command(
   self : Context,
   program : String,
