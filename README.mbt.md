@@ -9,34 +9,71 @@
 
 English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.zh-CN.md)
 
-**Moonsh is a composable shell DSL for MoonBit.** Combine commands, pipelines and MoonBit functions into reusable plans for local builds and CI.
+**Moonsh is a task orchestration DSL for MoonBit.** Combine shell commands and MoonBit functions into a plan, inspect its dependencies and run it locally or in CI.
 
-## Build first, then run tests and generate docs in parallel
+## Share a build step across tests and API docs
+
+The docs can start as soon as the build succeeds. Tests also wait for the formatting check. Both branches must succeed before packaging the source.
+
+```mermaid
+flowchart LR
+  n0["Check formatting"]
+  n1["Build"]
+  n2["Tests"]
+  n3["API docs"]
+  n4["Source ZIP"]
+  n0 --> n2
+  n1 --> n2
+  n1 --> n3
+  n2 --> n4
+  n3 --> n4
+```
+
+`a + b` runs `b` after `a` succeeds. `a & b` lets them run in parallel. Both branches share `compile`, so the plan invokes `moon build` only once.
 
 ```moonbit nocheck
 ///|
-using @sh {type Step}
+using @sh {type Step, type Line}
+
+///|
+fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
+  let Step(format) = sh.stage("Check formatting") <+ "moon fmt --check"
+  let Step(compile) = sh.stage("Build") <+ "moon build --deny-warn"
+  let Step(tests) = sh.stage("Tests") <+ "moon test --deny-warn"
+  let Step(docs) = sh.stage("API docs") <+ "moon doc --target-dir _build/api"
+  let Step(zip) = sh.stage("Source ZIP") <+
+    "moon package --target-dir _build/\{rev}"
+
+  let verify = (format & compile) + tests
+  let reference = compile + docs
+  (verify & reference) + zip
+}
 
 ///|
 async fn build(sh : @sh.Shell) -> Unit {
-  let Step(compile) = sh <+ "moon build"
-  let Step(tests) = sh <+ "moon test"
-  let Step(docs) = sh <+ "moon doc"
-
-  let @sh.Run = sh[compile + (tests & docs)]
+  let Line(rev) = sh <+ "git rev-parse --short HEAD"
+  let plan = pipeline(sh, rev).within(120_000)
+  println(plan.inspect().to_mermaid())
+  let @sh.Run = sh[plan]
 }
 
 ///|
 async fn main {
-  @sh.script <| build
+  @sh.script(build, jobs=2)
 }
 ```
 
-`Step` defines each task without starting it. `@sh.Run` executes the plan. Here, `+` makes the parallel group (`&`) wait for a successful build. If the build fails, Moonsh skips both tests and documentation.
+`Line` reads the Git revision immediately. `Step` defines work for later. The script prints the Mermaid graph source, then `Run` starts the plan with at most two concurrent tasks and a two-minute deadline.
 
-## Quick start
+On success, the source ZIP lands in `_build/<commit>/publish/`. A failed check skips packaging and the script exits with a nonzero status.
 
-In a MoonBit project on Linux, run `moon add openlepus/moonsh` with the stable toolchain. Save the code above as `examples/checks/main.mbt` and create `examples/checks/moon.pkg` alongside it.
+You can also [test the plan before running it](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan). Check that `view.find("Source ZIP")` returns at least one node and that every match satisfies `output.requires(view.node(tests))`, including any independent copies made with `refresh()`.
+
+## Try it on Linux
+
+From a Moonsh checkout, run `moon run examples/composition` to see two parallel branches join.
+
+For your own Git project, use stable MoonBit and Moonsh **0.3.0 or later**. Run `moon add openlepus/moonsh`, save the script as `tools/ci/main.mbt` and create `tools/ci/moon.pkg`.
 
 ```text
 import {
@@ -46,53 +83,13 @@ import {
 pkgtype(kind: "executable")
 ```
 
-Run `moon run examples/checks` from the module root. You can use the same command in GitHub Actions after checkout and MoonBit setup. Moonsh supports Wasm via `moonrun` and Native.
+Run `moon run tools/ci` from the project root. Add `/tools/` to `.moonignore` to keep the build scripts out of the ZIP.
 
-## Choose how to run
+## More examples
 
-Use `sh <+ "…"` for commands, `sh[verify]` for a named `async () -> Unit` function and `sh[plan]` for a composed plan. The pattern on the left selects the result. `Step`, `@sh.Run` and `Spawn` work with all three inputs. Only commands support `Job`, `Line`, `Text` and `Cmd`. Import the names you use, for example `using @sh {type Step, type Job, type Await, wait}`.
-
-| Pattern | Effect |
-| --- | --- |
-| `let Step(p)` | Describe work for later. Call `p.preview()` or `p.run()` in an async function. |
-| `let @sh.Run` | Run now, stream output and wait for completion. |
-| `let Spawn(t)` | Start a task with live output. |
-| `let Job(t)` | Start a command and capture its UTF-8 output. |
-| `let Await(s) = sh[t]` | Wait for an existing handle. A job yields `Some(text)`, a live task yields `None`. |
-| `let Line(s)` / `let Text(s)` | Capture a command now. `Line` strips trailing LF characters and `Text` preserves them. |
-| `let Cmd(c)` | Build a reusable process command. |
-
-Use `wait <| t` for a typed `String` or `Unit`. Repeated waits observe the same execution. The script joins all tasks on exit and a failed task cancels its siblings.
-
-## Arguments and pipelines
-
-Interpolated strings stay in one argument. An `Array[String]` in a whole argument position expands into separate arguments. Only the literal pipe connects processes.
-
-```mbt check
-///|
-async test "wait for a pipeline without splitting an argument" {
-  async fn uppercase(sh : @sh.Shell) -> Unit {
-    let title = "guide | notes"
-    let @sh.Job(output) = sh <+ "printf %s \{title} | tr a-z A-Z"
-    let @sh.Await(result) = sh[output]
-    assert_eq(result, Some("GUIDE | NOTES"))
-  }
-
-  @sh.script <| uppercase
-}
-```
-
-Moonsh launches programs directly. Shell quoting, redirects, globbing, command substitution and `&&` are unsupported. Use `sh.command(program, args)` for a dynamic program path or an exact argument list.
-
-## Plans and settings
-
-- Give a step a name with `sh.stage("Build") <+ "moon build"`. In synchronous helpers use `ctx["Build"]` with `ctx = @sh.context()`. Previews hide interpolated arguments, while labels and literal text stay visible.
-- Combine dynamic lists with `@sh.seq(steps)` or `@sh.par(steps)`. Use `plan.within(3000).run(jobs=2)` for a three-second deadline and a shared two-job limit. Each submitted plan has its own limit, which defaults to two jobs.
-- Set the working directory, environment and accepted exit codes with `sh.at(dir)`, `sh.env(vars)` and `sh.accept([0, 1])`. By default, only status zero succeeds.
-- Capture defaults to 65,536 bytes. Use `@sh.capture(cmd, max_bytes=1024)` to change the limit. Use `@sh.ok(cmd)` to test the exit status while preserving launch errors.
-
-## Examples
-
-- [Choose build checks from a commit and package tested sources](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
+- [Select checks from a Git commit](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md), validate docs with a MoonBit function and verify a source ZIP after tests pass.
+- [Compose commands and functions](https://github.com/openlepus/moonsh/blob/main/examples/composition/README.md), start a plan with `Spawn` and wait with `Await`.
+- [Share or repeat a step](https://github.com/openlepus/moonsh/blob/main/examples/sharing/README.md) with an independent copy from `refresh()`.
+- [Inspect dependencies before execution](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md), preview the plan and export Mermaid or Graphviz DOT.
 
 [Design limits and references](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [Contributing](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)

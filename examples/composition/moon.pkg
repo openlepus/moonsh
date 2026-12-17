@@ -1,0 +1,6 @@
+import {
+  "openlepus/moonsh" @sh,
+  "moonbitlang/core/async/stdio",
+}
+
+pkgtype(kind: "executable")

@@ -9,34 +9,71 @@
 
 [English](https://github.com/openlepus/moonsh/blob/main/README.mbt.md) · 简体中文
 
-**Moonsh 是嵌入 MoonBit 的可组合 Shell DSL。** 把命令、管道和 MoonBit 函数组合成可复用的计划，在本地和 CI 中运行。
+**Moonsh 是 MoonBit 的任务编排 DSL。** 把 Shell 命令和 MoonBit 函数组合成计划，运行前检查依赖，在本地和 CI 使用同一份脚本。
 
-## 编译成功后，并行执行测试和文档生成
+## 测试和 API 文档生成共用一个编译步骤
+
+编译成功后就可以生成 API 文档，测试还要等格式检查通过。只有两条分支都成功，才会打包源码。
+
+```mermaid
+flowchart LR
+  n0["Check formatting"]
+  n1["Build"]
+  n2["Tests"]
+  n3["API docs"]
+  n4["Source ZIP"]
+  n0 --> n2
+  n1 --> n2
+  n1 --> n3
+  n2 --> n4
+  n3 --> n4
+```
+
+`a + b` 表示 `a` 成功后再运行 `b`，`a & b` 表示两者可以并行。下面的两条分支共用 `compile`，整个计划只调用一次 `moon build`。
 
 ```moonbit nocheck
 ///|
-using @sh {type Step}
+using @sh {type Step, type Line}
+
+///|
+fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
+  let Step(format) = sh.stage("Check formatting") <+ "moon fmt --check"
+  let Step(compile) = sh.stage("Build") <+ "moon build --deny-warn"
+  let Step(tests) = sh.stage("Tests") <+ "moon test --deny-warn"
+  let Step(docs) = sh.stage("API docs") <+ "moon doc --target-dir _build/api"
+  let Step(zip) = sh.stage("Source ZIP") <+
+    "moon package --target-dir _build/\{rev}"
+
+  let verify = (format & compile) + tests
+  let reference = compile + docs
+  (verify & reference) + zip
+}
 
 ///|
 async fn build(sh : @sh.Shell) -> Unit {
-  let Step(compile) = sh <+ "moon build"
-  let Step(tests) = sh <+ "moon test"
-  let Step(docs) = sh <+ "moon doc"
-
-  let @sh.Run = sh[compile + (tests & docs)]
+  let Line(rev) = sh <+ "git rev-parse --short HEAD"
+  let plan = pipeline(sh, rev).within(120_000)
+  println(plan.inspect().to_mermaid())
+  let @sh.Run = sh[plan]
 }
 
 ///|
 async fn main {
-  @sh.script <| build
+  @sh.script(build, jobs=2)
 }
 ```
 
-`Step` 只定义任务，直到 `@sh.Run` 才开始执行。这里用 `+` 指定先后顺序，用 `&` 组合并行任务。编译失败时，Moonsh 会跳过测试和文档生成。
+`Line` 立即读取 Git 提交号，`Step` 只定义任务。脚本先打印上图的 Mermaid 源码，再由 `Run` 启动计划，最多同时执行两个任务，限时两分钟。
 
-## 快速上手
+成功后，源码 ZIP 会写入 `_build/<提交号>/publish/`。如果检查失败，脚本会跳过打包并以非零状态退出。
 
-在 Linux 上使用稳定版 MoonBit，在项目根目录执行 `moon add openlepus/moonsh`。将上面的代码保存为 `examples/checks/main.mbt`，在同一目录创建 `moon.pkg`。
+还可以[在运行前验证打包规则](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan)。用 `view.find("Source ZIP")` 确认至少有一个打包任务，再用 `output.requires(view.node(tests))` 检查每个任务是否依赖测试，包括用 `refresh()` 创建的独立副本。
+
+## 在 Linux 上试用
+
+已有 Moonsh 源码？在仓库根目录运行 `moon run examples/composition`，即可看到两条并行分支汇合。
+
+在自己的 Git 项目中使用上面的脚本，需要稳定版 MoonBit 和 **Moonsh 0.3.0 或更高版本**。运行 `moon add openlepus/moonsh`，将脚本保存为 `tools/ci/main.mbt`，再创建 `tools/ci/moon.pkg`。
 
 ```text
 import {
@@ -46,53 +83,13 @@ import {
 pkgtype(kind: "executable")
 ```
 
-在模块根目录运行 `moon run examples/checks`。GitHub Actions 检出代码并安装 MoonBit 后，也可以执行同一条命令。Moonsh 支持通过 `moonrun` 运行 Wasm，也支持 Native。
+在项目根目录运行 `moon run tools/ci`。如果不想把构建脚本打进 ZIP，可以在 `.moonignore` 中添加 `/tools/`。
 
-## 选择执行方式
+## 更多示例（英文）
 
-命令写成 `sh <+ "…"`，类型为 `async () -> Unit` 的具名函数写成 `sh[verify]`，组合好的计划写成 `sh[plan]`。等号左侧的模式决定执行方式和返回值。三种输入都支持 `Step`、`@sh.Run` 和 `Spawn`。`Job`、`Line`、`Text` 和 `Cmd` 只适用于命令。按需导入名称，例如 `using @sh {type Step, type Job, type Await, wait}`。
-
-| 写法 | 效果 |
-| --- | --- |
-| `let Step(p)` | 生成计划，稍后在异步函数中调用 `p.preview()` 预览或 `p.run()` 执行。 |
-| `let @sh.Run` | 立即执行，实时显示输出并等待完成。 |
-| `let Spawn(t)` | 启动后台任务，实时显示输出。 |
-| `let Job(t)` | 在后台执行命令，捕获 UTF-8 标准输出。 |
-| `let Await(s) = sh[t]` | 等待已有任务。`Job` 返回 `Some(text)`，`Spawn` 返回 `None`。 |
-| `let Line(s)` / `let Text(s)` | 立即捕获命令输出。`Line` 去掉末尾的换行符 LF，`Text` 保留原文。 |
-| `let Cmd(c)` | 构造可复用的进程命令。 |
-
-用 `wait <| t` 可以直接取得 `String` 或 `Unit`。重复等待不会重新执行任务。脚本退出前会等待所有任务结束，任务失败会取消同组的其他任务。
-
-## 参数和管道
-
-插入的字符串保留在一个参数内。独占参数位置的 `Array[String]` 会展开成多个独立参数。只有直接写在模板里的竖线才会连接进程。
-
-```mbt check
-///|
-async test "wait for a pipeline without splitting an argument" {
-  async fn uppercase(sh : @sh.Shell) -> Unit {
-    let title = "guide | notes"
-    let @sh.Job(output) = sh <+ "printf %s \{title} | tr a-z A-Z"
-    let @sh.Await(result) = sh[output]
-    assert_eq(result, Some("GUIDE | NOTES"))
-  }
-
-  @sh.script <| uppercase
-}
-```
-
-Moonsh 直接启动程序，不支持 Shell 引号、重定向、通配符展开、命令替换或 `&&`。动态指定程序路径或精确控制参数列表时，用 `sh.command(program, args)`。
-
-## 计划与配置
-
-- 用 `sh.stage("Build") <+ "moon build"` 给步骤命名。同步辅助函数可以用 `@sh.context()` 创建上下文，再写 `ctx["Build"]`。预览会隐藏插值参数，标签和字面文本仍然可见。
-- 用 `@sh.seq(steps)` 或 `@sh.par(steps)` 组合动态列表。`plan.within(3000).run(jobs=2)` 为整个计划设置三秒超时和两个并发名额。每个计划单独计算并发上限，默认为两个任务。
-- 用 `sh.at(dir)`、`sh.env(vars)`、`sh.accept([0, 1])` 设置工作目录、环境变量和允许的退出码。默认只有退出码零表示成功。
-- 捕获输出的默认上限是 65,536 字节，可通过 `@sh.capture(cmd, max_bytes=1024)` 调整。用 `@sh.ok(cmd)` 判断退出状态时，程序启动错误仍会向上传播。
-
-## 示例（英文）
-
-- [按提交选择构建检查，通过测试后再打包源码](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
+- [按 Git 变更选择检查项](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)，用 MoonBit 函数校验文档，测试通过后打包并验证 ZIP。
+- [组合命令与函数](https://github.com/openlepus/moonsh/blob/main/examples/composition/README.md)，用 `Spawn` 启动计划，用 `Await` 等待结果。
+- [共享或重复执行](https://github.com/openlepus/moonsh/blob/main/examples/sharing/README.md)，用 `refresh()` 创建能独立执行的副本。
+- [运行前检查依赖](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md)，预览步骤，导出 Mermaid 或 Graphviz DOT。
 
 [设计与参考资料（英文）](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [贡献指南](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)

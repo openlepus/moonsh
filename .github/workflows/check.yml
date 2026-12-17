@@ -37,6 +37,12 @@ jobs:
       - run: moon check --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --release --deny-warn
+      - name: Compose plans, compare invocations and inspect dependencies
+        run: |
+          moon run --target ${{ matrix.target }} --deny-warn examples/composition
+          moon run --target ${{ matrix.target }} --deny-warn examples/sharing
+          moon run --target ${{ matrix.target }} --deny-warn examples/inspection -- tree
+          moon run --target ${{ matrix.target }} --deny-warn examples/inspection -- dot
       - name: Preview the sample build
         run: moon run --target ${{ matrix.target }} --deny-warn examples/build_workflow -- examples/build_workflow/sample package
 
@@ -45,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Validate the squash title
+      - name: Validate the pull request title
         if: github.event_name == 'pull_request'
         env:
           TITLE: ${{ github.event.pull_request.title }}
@@ -59,9 +65,6 @@ jobs:
         with:
           version: stable
       - run: moon fmt --check . .github/scripts/*.mbtx examples/build_workflow/sample/tools/*.mbtx
-      - run: moon run --deny-warn .github/scripts/examples.mbtx
-      - name: Exercise the checkout's build workflow in a temporary Git repository
-        run: moon run --deny-warn .github/scripts/build_workflow.mbtx
       - name: Verify a source archive using published Moonsh
         run: moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published
       - run: moon info && git diff --exit-code -- '*.mbti'
@@ -69,6 +72,8 @@ jobs:
         run: |
           moon coverage clean
           moon test --target wasm --deny-warn --enable-coverage
+          moon run --deny-warn .github/scripts/examples.mbtx -- --coverage
+          moon run --deny-warn .github/scripts/build_workflow.mbtx -- --coverage
           moon coverage report -f coveralls -o _build/coveralls.json
           moon run --deny-warn .github/scripts/summary.mbtx
       - name: Publish main coverage to Coveralls

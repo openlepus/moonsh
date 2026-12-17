@@ -4,12 +4,21 @@ Use stable MoonBit on Linux. The default target is Wasm through `moonrun`. Nativ
 
 ## Development branches
 
-1. Record the outcome, acceptance criteria and dependencies in a Moonsh issue. Keep one change on one short-lived branch. Name it `<type>/<short-description>`, for example `feat/3-compose-tasks`, `fix/task-cleanup` or `ci/5-batch-releases`. Use lowercase letters and digits with single hyphens between words. An issue number can start the description.
+1. Record each outcome, its acceptance criteria and dependencies in a Moonsh issue. Use a short-lived branch named `<type>/<short-description>`, for example `feat/3-compose-tasks`, `fix/task-cleanup` or `ci/5-batch-releases`. Use lowercase letters and digits with single hyphens between words. An issue number can start the description.
 2. Fetch `origin/main` before branching. Check the working tree and the author email with `git status -sb` and `git config --get user.email`. Use `git config --local user.email` with your own verified address for a project-specific identity.
-3. Open a pull request into `main` and link the issue. Use [Conventional Commits](https://www.conventionalcommits.org/) for commits and the PR title. GitHub uses the title for the squash commit, so include `!` in the title for a breaking change.
-4. Keep the branch up to date, resolve review conversations and wait for **Required checks** on the latest revision. Squash and merge through the PR. Ordinary merges accumulate on `main` and run CI without publishing.
+3. Open a pull request into `main` and link the issues it addresses. Use [Conventional Commits](https://www.conventionalcommits.org/) for commits and the PR title. Include `!` in the subject of each breaking change and in the PR title if it contains one.
+4. Keep the branch up to date, resolve review conversations and wait for **Required checks** on the latest revision. Merge through the PR. Changes accumulate on `main` and run CI without publishing.
 
-Use a Conventional Commits type as the branch prefix. The accepted types are `feat`, `fix`, `perf`, `docs`, `test`, `refactor`, `build`, `chore`, `ci`, `style` and `revert`. The squash title determines the release impact. The branch name describes the work.
+Use a Conventional Commits type as the branch prefix. The accepted types are `feat`, `fix`, `perf`, `docs`, `test`, `refactor`, `build`, `chore`, `ci`, `style` and `revert`.
+
+## Choose a merge method
+
+| PR scope | Method | What reaches the release analyzer |
+| --- | --- | --- |
+| One outcome, including its tests and follow-up fixes | **Squash and merge** by default | One commit using the PR title. Include any breaking marker in that title. |
+| Several independent outcomes that deserve separate release notes | **Rebase and merge** | The individual commit messages. Give each outcome a clear subject and mark breaking changes on the affected commits. |
+
+Review the commit list before rebasing. Fold fixups and intermediate attempts into the change they belong to. Keep independently useful features and fixes separate. For example, a new inspection API and a graph exporter can each have their own entry. If the branch changes, wait for CI on the new revision. Both methods preserve a linear history on `main`.
 
 ## Project layout
 
@@ -18,6 +27,9 @@ Moonsh follows the [MoonBit module layout](https://docs.moonbitlang.com/en/stabl
 | Path | Purpose |
 | --- | --- |
 | `.` | Composable shell API, command templates, labelled stages and plan scheduler |
+| `examples/composition/` | Pass reusable plans to a function that forks and joins branches |
+| `examples/sharing/` | Compare execution counts for shared steps and independent copies |
+| `examples/inspection/` | Inspect a plan and export its graph as Mermaid or Graphviz DOT |
 | `examples/build_workflow/` | Select checks from a Git commit and package a tested sample module |
 | `docs/` | [DSL design, terminology and references](docs/design.md) in English only |
 | `.github/scripts/` | Standalone MoonBit scripts for CI and release automation |
@@ -35,13 +47,17 @@ moon fmt . .github/scripts/*.mbtx examples/build_workflow/sample/tools/*.mbtx
 moon check --deny-warn
 moon test --deny-warn
 moon test --target native --deny-warn
+moon run --deny-warn examples/composition
+moon run --deny-warn examples/sharing
+moon run --deny-warn examples/inspection -- tree
+moon run --deny-warn examples/inspection -- dot
 moon run --deny-warn .github/scripts/examples.mbtx
 moon run --deny-warn .github/scripts/build_workflow.mbtx
 moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published
 moon package --list
 ```
 
-Review the generated `.mbti` diff for public API changes. CI tests debug and release builds, runs the examples and checks the package. The README test block and `usage_test.mbt` run with the library tests. The examples script checks links from both root guides, compares root code blocks across languages and verifies each walkthrough against its `main.mbt`. The examples and design notes stay out of the published package.
+Review the generated `.mbti` diff for public API changes. CI tests debug and release builds, runs the examples and checks the package. The examples script checks links from both root guides, compares their code blocks and verifies each walkthrough against its source. The build workflow script runs the README code in a temporary Git project and checks the diagram and the source ZIP. The examples and design notes stay out of the published package.
 
 The [build workflow](examples/build_workflow/README.md) checks need Git, `cp` and `unzip`. They use a temporary project and the checkout's Moonsh code. The separate `--published` smoke check also resolves Moonsh 0.2.0 from Mooncakes to verify the generated archive. Its first run may require network access.
 
@@ -52,6 +68,8 @@ Use stable Wasm to reproduce the line coverage shown in the CI summary. The [Cov
 ```sh
 moon coverage clean
 moon test --target wasm --deny-warn --enable-coverage
+moon run --deny-warn .github/scripts/examples.mbtx -- --coverage
+moon run --deny-warn .github/scripts/build_workflow.mbtx -- --coverage
 moon coverage report -f coveralls -o _build/coveralls.json
 moon run --deny-warn .github/scripts/summary.mbtx
 ```
@@ -64,7 +82,7 @@ Maintainers choose when to ship a coherent set of changes. Review pending change
 2. Once a maintainer decides to publish, confirm the same SHA is still at the tip of `main`. If it changed, preview again. Run **Release** on `main` with the preview checkbox cleared (`dry_run=false`). Each dispatch repeats the CI suite for its commit. The workflow stops if the branch has advanced before version calculation.
 3. Verify the GitHub release, tag, attached source archive and Mooncakes version. The [Release workflow](.github/workflows/release.yml) serializes runs. There is no release branch, release PR or manual version bump.
 
-[semantic-release](https://semantic-release.org/intro/) considers every squash commit since the last release tag and selects the highest applicable version change.
+[semantic-release](https://semantic-release.org/intro/) analyzes the commits on `main` since the previous release tag and selects the highest applicable version change for the batch. The [release configuration](.releaserc.json) uses Conventional Commits to generate GitHub release notes. Routine documentation and test commits can remain in history without appearing as separate release entries.
 
 GitHub and Mooncakes use the same version. While [Mooncakes accepts only 0.x releases](https://www.moonbitlang.cn/updates/2026/11/05/index/), both features and breaking changes increment the minor version. Keep marking breaking changes with `!` or a `BREAKING CHANGE` footer so readers can identify them in the release notes. Preview and publication reject an unsupported version before creating a tag.
 

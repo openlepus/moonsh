@@ -83,3 +83,34 @@ async test "check a list of deliverables under a shared deadline" {
   assert_true(validate_docs.preview().contains("test -s <arg>"))
   validate_docs.run(jobs=2)
 }
+
+///|
+async test "share a prerequisite across branches" {
+  let ctx = @sh.context()
+  let input : @sh.Plan = ctx["Input"] <+ "true"
+  let shared : @sh.Plan = ctx["Shared"] <+ "true"
+  let left : @sh.Plan = ctx["Left"] <+ "true"
+  let right : @sh.Plan = ctx["Right"] <+ "true"
+  let join : @sh.Plan = ctx["Join"] <+ "true"
+
+  let first = (input & shared) + left
+  let second = shared + right
+  let plan = (first & second) + join
+
+  let view = plan.inspect()
+  assert_eq(view.node(shared).occurrences().length(), 2)
+  assert_true(view.node(join).requires(view.node(shared)))
+  assert_false(view.node(right).requires(view.node(input)))
+}
+
+///|
+async test "wait for a pipeline without splitting an argument" {
+  async fn uppercase(sh : @sh.Shell) -> Unit {
+    let title = "guide | notes"
+    let @sh.Job(output) = sh <+ "printf %s \{title} | tr a-z A-Z"
+    let @sh.Await(result) = sh[output]
+    assert_eq(result, Some("GUIDE | NOTES"))
+  }
+
+  @sh.script <| uppercase
+}

@@ -1,6 +1,8 @@
 ----
 import {
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
 }
 ----
 
@@ -47,16 +49,64 @@ fn paired_examples(
 }
 
 ///|
+/// The standalone examples run as executables, outside the test harness.
+async fn example(name : String, mode : String) -> String {
+  let args = ["run", "--deny-warn"]
+  let coverage = @env.args() is [_, "--coverage"]
+  if coverage {
+    args.push("--enable-coverage")
+  }
+  args.push("examples/" + name)
+  if mode != "" {
+    args.push("--")
+    args.push(mode)
+  }
+  let result = @process.run("moon", args, stdout=Collect)
+  let text = result.stdout_text()
+  if coverage {
+    guard text.split_once("----- BEGIN MOONBIT COVERAGE -----")
+      is Some((output, _)) else {
+      fail("Missing coverage for " + name)
+    }
+    @fs.write_text("_build/moonbit_coverage_\{name}_\{mode}.txt", text)
+    return output.to_owned()
+  }
+  text
+}
+
+///|
 async fn main {
   let en = @fs.read_text("README.mbt.md")
   let zh = @fs.read_text("README.zh-CN.md")
   let root = paired_examples(en, zh, ".")
-  for (dir, signature) in [("examples/build_workflow", "fn select_plan(")] {
+  let order = example("composition", "").trim_end().to_owned()
+  assert_true(
+    order == "Start\nLeft\nRight\nJoined" ||
+    order == "Start\nRight\nLeft\nJoined",
+    msg=order,
+  )
+  assert_true(
+    example("sharing", "").contains("p & p.refresh() → nodes=2, starts=2"),
+  )
+  assert_true(example("inspection", "tree").contains("parallel"))
+  assert_true(example("inspection", "dot").contains("n1 -> n3"))
+  let diagram = "```mermaid\n" +
+    example("inspection", "mermaid").trim_end().to_owned()
+  for
+    (dir, signature) in [
+      ("examples/composition", "fn fork_join("),
+      ("examples/sharing", "async fn count_starts("),
+      ("examples/inspection", "fn connect("),
+      ("examples/build_workflow", "fn select_plan("),
+    ] {
     guard en.contains("/\{dir}/README.md)") && zh.contains("/\{dir}/README.md)") else {
       fail("Link to the English walkthrough for \{dir} from the root guides")
     }
     let blocks = examples(@fs.read_text(dir + "/README.md"))
     let path = dir + "/main.mbt"
+    if dir == "examples/inspection" && !blocks.contains(diagram) {
+      fail("Regenerate the diagram in the inspection walkthrough")
+    }
     let source = @fs.read_text(path)
     let mut matched = false
     for part in source.split("///|") {
