@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
 }
 ----
 
@@ -165,18 +166,60 @@ async fn check_readme(root : String, project : String) -> Unit {
     .stdout_text()
     .trim()
     .to_owned()
+  let out = project + "/_build/\{rev}"
+  let filename = "demo-release_name-0.1.0.zip"
+  let archive = out + "/publish/" + filename
+  let manifest = out + "/manifest.json"
+  let test_file = project + "/lib_test.mbt"
+  let original = @fs.read_text(test_file)
+  @fs.write_text(
+    test_file,
+    original.replace(old="widget-0.1.0.zip", new="widget-0.2.0.zip"),
+  )
+  let rejected = @process.run(
+    "moon",
+    ["run", "--deny-warn", "tools/ci"],
+    cwd=project,
+    stdout=Collect,
+    stderr=DuplicateStdout,
+    accepted_exit_code=_ => true,
+  )
+  assert_true(rejected.exit_code != 0)
+  assert_true(
+    rejected.stdout_text().contains("Command exited with status"),
+    msg=rejected.stdout_text(),
+  )
+  assert_false(@fs.exists(archive))
+  assert_false(@fs.exists(manifest))
+  @fs.write_text(test_file, original)
   let result = @process.run(
     "moon",
     ["run", "--deny-warn", "tools/ci"],
     cwd=project,
     stdout=Collect,
   )
-  assert_true(
-    result.stdout_text().contains(block("mermaid")),
-    msg="Regenerate the root README graph from tools/ci",
-  )
-  let archive = project + "/_build/\{rev}/publish/demo-release_name-0.1.0.zip"
+  // The guide names each task. The unlabelled script exports Command and
+  // Function, so compare node IDs and dependencies independently of captions.
+  fn topology(source : String) -> Array[String] {
+    let lines = []
+    for line in source.split("\n") {
+      if line.has_prefix("  n") {
+        if line.split_once("[\"") is Some((id, _)) {
+          lines.push(id.to_owned())
+        } else if line.contains(" --> ") {
+          lines.push(line.to_owned())
+        }
+      }
+    }
+    lines
+  }
+  let graph = result.stdout_text()
+  assert_true(graph.contains("flowchart LR"))
+  assert_true(graph.contains("n5[\"Function\"]"))
+  assert_eq(topology(graph), topology(block("mermaid")))
   @process.run("unzip", ["-tq", archive]) |> ignore
+  let expected : Json = { "commit": Json(rev), "files": [Json(filename)] }
+  assert_eq(@json.parse(@fs.read_text(manifest)), expected)
 }
 
 ///|

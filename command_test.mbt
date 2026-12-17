@@ -17,6 +17,16 @@ async test "interpolated arguments preserve empty strings, whitespace and shell 
 }
 
 ///|
+async test "a template without source locations is rejected before appending text" {
+  let ctx = @sh.context()
+  let error = @test.expect_error(() => {
+    let _ : Unit = ctx.write_string("printf stale", args_loc=ArgsLoc([]))
+  })
+  assert_true(error is Failure(msg) && msg.contains("Missing template source"))
+  assert_eq(@sh.capture(ctx <+ "printf fresh"), "fresh")
+}
+
+///|
 test "reject invalid syntax and argument positions when constructing a command" {
   let sh = @sh.context()
   let exe = "printf"

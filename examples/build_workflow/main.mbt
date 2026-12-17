@@ -85,12 +85,17 @@ async fn changed_paths(sh : @sh.Shell) -> Array[String] {
 }
 
 ///|
-async fn build(sh : @sh.Shell) -> Unit {
-  let (project, mode, run) = match @env.args() {
+fn parse_args(args : Array[String]) -> (String, String, Bool) raise {
+  match args {
     [_, project, mode] => (project, mode, false)
     [_, project, mode, "--run"] => (project, mode, true)
     _ => fail("Usage: moon run examples/build_workflow -- PROJECT MODE [--run]")
   }
+}
+
+///|
+async fn build(sh : @sh.Shell) -> Unit {
+  let (project, mode, run) = parse_args(@env.args())
   let paths = if mode == "changed" { changed_paths(sh.at(project)) } else { [] }
   let plan = select_plan(stages(sh, project), mode, paths).within(60000)
   @stdio.stdout.text.write("Plan\n" + plan.preview() + "\n")

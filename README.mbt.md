@@ -9,11 +9,13 @@
 
 English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.zh-CN.md)
 
-**Moonsh is a task orchestration DSL for MoonBit.** Combine shell commands and MoonBit functions into a plan, inspect its dependencies and run it locally or in CI.
+**Moonsh is a general-purpose task orchestration DSL for MoonBit.** Compose shell commands and MoonBit functions into reusable plans. Your code defines the tasks and their dependencies. Moonsh validates the graph, schedules the tasks and enforces concurrency limits.
 
-## Share a build step across tests and API docs
+[Build example](#example-build-pipeline) · [Quick start](#quick-start) · [Pattern matching](#pattern-matching) · [Operators and arguments](#operators-and-arguments) · [Execution controls](#execution-controls)
 
-The docs can start as soon as the build succeeds. Tests also wait for the formatting check. Both branches must succeed before packaging the source.
+## Example build pipeline
+
+Tests and API documentation share one build step. Tests also require a successful formatting check. Once both branches succeed, `moon package` creates the source ZIP. A MoonBit closure then records the Git commit hash and artifact filenames in `manifest.json`.
 
 ```mermaid
 flowchart LR
@@ -22,31 +24,43 @@ flowchart LR
   n2["Tests"]
   n3["API docs"]
   n4["Source ZIP"]
+  n5["Artifact manifest"]
   n0 --> n2
   n1 --> n2
   n1 --> n3
   n2 --> n4
   n3 --> n4
+  n4 --> n5
 ```
 
-`a + b` runs `b` after `a` succeeds. `a & b` lets them run in parallel. Both branches share `compile`, so the plan invokes `moon build` only once.
+`a + b` starts `b` only after `a` succeeds. `a & b` allows concurrent execution. Both branches reference `compile`, so the plan invokes `moon build` once per run.
 
 ```moonbit nocheck
 ///|
 using @sh {type Step, type Line}
 
 ///|
-fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
-  let Step(format) = sh.stage("Check formatting") <+ "moon fmt --check"
-  let Step(compile) = sh.stage("Build") <+ "moon build --deny-warn"
-  let Step(tests) = sh.stage("Tests") <+ "moon test --deny-warn"
-  let Step(docs) = sh.stage("API docs") <+ "moon doc --target-dir _build/api"
-  let Step(zip) = sh.stage("Source ZIP") <+
-    "moon package --target-dir _build/\{rev}"
+fn write_manifest(rev : String) -> async () -> Unit {
+  () => {
+    let out = "_build/\{rev}"
+    let files = @fs.readdir("\{out}/publish", sort=true)
+    let info : Json = { "commit": Json(rev), "files": Json(files) }
+    @fs.write_text("\{out}/manifest.json", info.stringify())
+  }
+}
+
+///|
+async fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan {
+  let Step(format) = sh <+ "moon fmt --check"
+  let Step(compile) = sh <+ "moon build --deny-warn"
+  let Step(tests) = sh <+ "moon test --deny-warn"
+  let Step(docs) = sh <+ "moon doc --target-dir _build/api"
+  let Step(zip) = sh <+ "moon package --target-dir _build/\{rev}"
+  let Step(manifest) = sh[write_manifest(rev)]
 
   let verify = (format & compile) + tests
-  let reference = compile + docs
-  (verify & reference) + zip
+  let document = compile + docs
+  (verify & document) + zip + manifest
 }
 
 ///|
@@ -63,33 +77,86 @@ async fn main {
 }
 ```
 
-`Line` reads the Git revision immediately. `Step` defines work for later. The script prints the Mermaid graph source, then `Run` starts the plan with at most two concurrent tasks and a two-minute deadline.
+`Step` defines a command or function for later execution. `write_manifest(rev)` captures the commit hash and returns a zero-argument async closure. The scheduler runs the closure only after packaging succeeds.
 
-On success, the source ZIP lands in `_build/<commit>/publish/`. A failed check skips packaging and the script exits with a nonzero status.
+`Line` runs Git immediately and captures the commit hash. The script exports the graph as Mermaid, then `Run` executes the plan with a limit of two concurrent tasks and a 120-second timeout. If tests fail, the script skips packaging and manifest generation and exits with a nonzero status.
 
-You can also [test the plan before running it](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan). Check that `view.find("Source ZIP")` returns at least one node and that every match satisfies `output.requires(view.node(tests))`, including any independent copies made with `refresh()`.
+The diagram above names each step for clarity. The script exports the default labels `Command` and `Function`. To name a command explicitly, use `sh.stage("Source ZIP") <+ "moon package"`.
 
-## Try it on Linux
+## Quick start
 
-From a Moonsh checkout, run `moon run examples/composition` to see two parallel branches join.
+Install stable MoonBit on Linux. Run `moon run examples/composition` from the Moonsh repository root to see how parallel branches join.
 
-For your own Git project, use stable MoonBit and Moonsh **0.3.0 or later**. Run `moon add openlepus/moonsh`, save the script as `tools/ci/main.mbt` and create `tools/ci/moon.pkg`.
+The build example requires **Moonsh 0.3.0 or later** and a MoonBit project with at least one Git commit. Run `moon add openlepus/moonsh` from the project root. Save the example as `tools/ci/main.mbt` and declare the dependencies and package type in `tools/ci/moon.pkg`.
 
 ```text
 import {
+  "moonbitlang/core/async/fs",
   "openlepus/moonsh" @sh,
 }
 
 pkgtype(kind: "executable")
 ```
 
-Run `moon run tools/ci` from the project root. Add `/tools/` to `.moonignore` to keep the build scripts out of the ZIP.
+Run `moon run tools/ci`. The output directory `_build/<commit>/` contains `manifest.json` and the source ZIP under `publish/`. Add `/tools/` to `.moonignore` to exclude build scripts from the archive.
+
+## Pattern matching
+
+MoonBit supports [pattern matching](https://docs.moonbitlang.com/en/stable/language/fundamentals.html#pattern-matching) in `let` statements. In `let Step(p) = sh <+ "moon build"`, the pattern `Step(p)` binds `p` to a `Plan`. Moonsh uses the pattern on the left to determine when to run the task and what to return.
+
+Qualify constructors with the package name, as in `@sh.Step(p)`. To use `Step(p)` and `Job(h)` directly, add `using @sh {type Step, type Job}` at the top of the file. Use `@sh.Run` for the enum constructor.
+
+| Pattern | Input | Bound type | Behavior |
+| --- | --- | --- | --- |
+| `Step(p)` | All | `Plan` | Define a task for later. For a handle, the task waits for existing work. |
+| `@sh.Run` | All | — | Run and wait for completion without capturing output. |
+| `Spawn(h)` | All | `Handle[Unit]` | Start a background task without capturing output. |
+| `Job(h)` | Command | `Handle[String]` | Start a background command and capture stdout. |
+| `Await(s)` | Function, plan, handle | `String?` | Run a function or plan, or wait for a handle. A `Job` yields `Some(stdout)`. Other inputs yield `None`. |
+| `Line(s)` | Command | `String` | Run and capture stdout. Strip all trailing LF characters and preserve internal line breaks. |
+| `Text(s)` | Command | `String` | Run and capture stdout, including trailing line breaks. |
+| `Cmd(c)` | Command | `@process.Cmd` | Construct a reusable process command without running it. |
+
+`let @sh.Job(h) = sh <+ "git status --short"` starts the command. `let @sh.Await(s) = sh[h]` waits for its result. Use `h.wait()` for the original result type (`String` or `Unit`). Repeated waits observe the same execution. `@sh.script` joins all child tasks before returning.
+
+## Operators and arguments
+
+| Syntax | Semantics |
+| --- | --- |
+| `sh <+ "cmd"` | Build a command template. The pattern on the left selects the execution mode. |
+| `sh[f]`, `sh[p]`, `sh[h]` | Accept an `async () -> Unit` function, a plan or a handle to an existing task. |
+| `a + b`, `@sh.seq(steps)` | Run in sequence. A failed prerequisite prevents later steps from starting. |
+| `a & b`, `@sh.par(steps)` | Allow concurrent execution subject to dependencies and the job limit. |
+| `sh <+ "a \| b"` | Pipe stdout from process `a` to stdin of process `b`. The pipeline occupies one job slot. |
+| `@sh.wait <\| h` | MoonBit function application, equivalent to `@sh.wait(h)`. |
+
+Within one run, `p & p` shares one execution. Use `p & p.refresh()` for two independent tasks. The expression `p + p` creates a self-dependency. Use `p + p.refresh()` for a second pass. Group mixed `+` and `&` expressions with parentheses.
+
+Only literal pipes connect processes. A literal newline separates sequential commands. In `sh <+ "printf %s \{name} | sort"`, the value of `name` remains one argument even if it contains spaces or pipes. Interpolate `String` or `Int32` within an argument. An `Array[String]` must occupy a whole argument position and expands to one argument per element.
+
+Moonsh launches programs directly. Templates do not support shell quoting, redirects, globbing, command substitution or `&&`. Use `sh.command(program, args)` for a dynamic executable or an explicit argument list.
+
+## Execution controls
+
+| API | Purpose |
+| --- | --- |
+| `@sh.action(label, f, input)`, `@sh.step(label, cmd)` | Wrap an async function with an argument or an existing command in a labelled plan. |
+| `@sh.context()`, `ctx["Build"] <+ "moon build"` | Construct a command or plan in a synchronous helper. |
+| `sh.at(dir)`, `sh.env(vars)`, `sh.accept([0, 1])` | Derive a working directory, environment or set of accepted exit codes. Only zero succeeds by default. |
+| `plan.within(ms)`, `plan.run(jobs=2)` | Set a timeout including queue time or execute a plan directly. Each submission has its own job limit, which defaults to two. |
+| `plan.preview()`, `plan.inspect()` | Preview the task tree or inspect the validated graph before execution. |
+| `view.node(step)`, `view.find(label)` | Resolve one step by identity or find all distinct nodes with a public label. |
+| `node.predecessors()`, `node.requires(other)` | List direct prerequisites or test for a direct or transitive dependency. |
+| `view.to_mermaid()`, `view.to_dot()` | Export the same graph as Mermaid or Graphviz DOT source. |
+| `@sh.capture(cmd, max_bytes=65536)`, `@sh.ok(cmd)` | Capture UTF-8 output or test the exit status. Exceeding the capture limit raises `OutputTooLarge`. Launch errors propagate. |
+
+For a [packaging rule](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan), label each packaging step `Source ZIP` and obtain `let view = plan.inspect()`. Require at least one match from `view.find("Source ZIP")`. Check `output.requires(view.node(tests))` for every match, including independent copies.
 
 ## More examples
 
-- [Select checks from a Git commit](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md), validate docs with a MoonBit function and verify a source ZIP after tests pass.
-- [Compose commands and functions](https://github.com/openlepus/moonsh/blob/main/examples/composition/README.md), start a plan with `Spawn` and wait with `Await`.
-- [Share or repeat a step](https://github.com/openlepus/moonsh/blob/main/examples/sharing/README.md) with an independent copy from `refresh()`.
-- [Inspect dependencies before execution](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md), preview the plan and export Mermaid or Graphviz DOT.
+- [Schedule commands and functions with `Spawn` and `Await`](https://github.com/openlepus/moonsh/blob/main/examples/composition/README.md)
+- [Share a step or create an independent copy with `refresh()`](https://github.com/openlepus/moonsh/blob/main/examples/sharing/README.md)
+- [Inspect dependencies and export Mermaid or Graphviz DOT](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md)
+- [Select checks by Git commit and verify the source archive](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
 
 [Design limits and references](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [Contributing](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)

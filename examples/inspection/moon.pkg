@@ -3,4 +3,9 @@ import {
   "moonbitlang/core/env",
 }
 
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/test",
+} for "wbtest"
+
 pkgtype(kind: "executable")
