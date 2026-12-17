@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/async/os_error",
   "moonbitlang/core/async/process",
   "moonbitlang/core/async/semaphore",
+  "moonbitlang/core/bench",
   "moonbitlang/core/buffer",
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/env",

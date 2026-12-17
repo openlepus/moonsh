@@ -161,6 +161,7 @@ type RunId
 
 type RunReport
 pub fn RunReport::cause(Self) -> StopCause?
+pub fn RunReport::duration_ms(Self, NodeRef) -> Int64?
 pub fn RunReport::entries(Self) -> Array[(NodeRef, Outcome)]
 pub fn RunReport::id(Self) -> RunId
 pub fn RunReport::outcome(Self, NodeRef) -> Outcome?

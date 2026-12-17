@@ -184,6 +184,9 @@ async fn execute_stage(state : Schedule, label : String, index : Int32) -> Unit 
   }
   // Only admission counts as a start. Joining another occurrence, waiting
   // for a prerequisite, and waiting for a slot leave the result Skipped.
+  if state.report is Some(report) {
+    report.start(index)
+  }
   if state.on_progress is Some(notify) {
     notify({ view: state.plan.view, index, }, Started)
   }

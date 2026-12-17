@@ -57,12 +57,31 @@ pub(all) enum StopCause {
 }
 
 ///|
+/// Replace the monotonic timestamp with the final duration at completion.
+priv enum NodeTimer {
+  Pending
+  Active(@bench.Timestamp)
+  Stopped(Int64)
+}
+
+///|
+fn NodeTimer::elapsed_ms(self : NodeTimer) -> Int64? {
+  match self {
+    Pending => None
+    Active(start) =>
+      Some((@bench.monotonic_clock_end(start) / 1000.0).to_int64())
+    Stopped(ms) => Some(ms)
+  }
+}
+
+///|
 /// A completed submission. Only the scheduler writes this record, and the
 /// callback receives it after all children and their cleanup have finished.
 struct RunReport {
   run_id : RunId
   snapshot : PlanView
   results : Array[Outcome]
+  timers : Array[NodeTimer]
   mut stop : StopCause?
 }
 
@@ -72,6 +91,7 @@ fn RunReport::new(view : PlanView) -> RunReport {
     run_id: { token: new_id(), },
     snapshot: view,
     results: Array::make(view.vertices.length(), Skipped),
+    timers: Array::make(view.vertices.length(), Pending),
     stop: None,
   }
 }
@@ -105,6 +125,25 @@ pub fn RunReport::outcome(self : RunReport, node : NodeRef) -> Outcome? {
 }
 
 ///|
+fn RunReport::timer(self : RunReport, node : NodeRef) -> NodeTimer {
+  match self.snapshot.index.get(node.id()) {
+    Some(index) => self.timers[index]
+    None => Pending
+  }
+}
+
+///|
+/// Elapsed whole milliseconds from admission through cleanup, excluding
+/// time waiting for dependencies and a job slot. Failed and cancelled tasks
+/// retain their durations. Skipped and absent nodes return None.
+pub fn RunReport::duration_ms(self : RunReport, node : NodeRef) -> Int64? {
+  match self.timer(node) {
+    Stopped(ms) => Some(ms)
+    _ => None
+  }
+}
+
+///|
 /// The first cause that stopped scheduling, or None on success.
 pub fn RunReport::cause(self : RunReport) -> StopCause? {
   self.stop
@@ -118,11 +157,17 @@ fn RunReport::stop_once(self : RunReport, cause : StopCause) -> Unit {
 }
 
 ///|
+fn RunReport::start(self : RunReport, index : Int32) -> Unit {
+  self.timers[index] = Active(@bench.monotonic_clock_start())
+}
+
+///|
 fn RunReport::record(
   self : RunReport,
   index : Int32,
   outcome : Outcome,
 ) -> Unit {
+  self.timers[index] = Stopped(self.timers[index].elapsed_ms().unwrap())
   self.results[index] = outcome
   if outcome is Failed(_) {
     self.stop_once(StepFailed({ view: self.snapshot, index, }))
