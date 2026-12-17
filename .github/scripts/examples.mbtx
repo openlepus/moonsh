@@ -31,40 +31,41 @@ fn examples(guide : String) -> Array[String] raise {
 }
 
 ///|
-fn paired_examples(
-  en : String,
-  zh : String,
+async fn check_snippet(
+  blocks : Array[String],
   path : String,
-) -> Array[String] raise {
-  let blocks = examples(en)
-  let translated = examples(zh)
-  guard blocks.length() == translated.length() else {
-    fail("Different numbers of code blocks in the two guides under \{path}")
-  }
-  for i, block in blocks {
-    guard block == translated[i] else {
-      fail("Code block \{i + 1} differs between languages under \{path}")
-    }
-  }
-  blocks
+  signature : String,
+) -> Unit {
+  let source = @fs.read_text(path)
+  let matched = source
+    .split("///|")
+    .any(part => {
+      let code = part.trim()
+      code.has_prefix(signature) &&
+      blocks.contains("```moonbit nocheck\n///|\n\{code}")
+    })
+  guard matched else { fail("Update the example of \{signature} from \{path}") }
 }
 
 ///|
-/// The standalone examples run as executables, outside the test harness.
-async fn example(name : String, mode : String) -> String {
+/// Only successful runs emit a coverage footer. Keep the agent's stderr separate.
+async fn example(name : String, mode : String, exit~ : Int32 = 0) -> String {
   let args = ["run", "--deny-warn"]
-  let coverage = @env.args() is [_, "--coverage"]
+  let coverage = exit == 0 && @env.args() is [_, "--coverage"]
   if coverage {
     args.push("--enable-coverage")
   }
   args.push("examples/" + name)
   if mode != "" {
-    args.push("--")
-    args.push(mode)
+    args.append(["--", mode])
   }
-  let result = @process.run("moon", args, stdout=Collect, accepted_exit_code=code => {
-    code == 0
-  })
+  let result = @process.run(
+    "moon",
+    args,
+    stdout=Collect,
+    stderr=if exit == 0 { Inherit } else { Collect },
+    accepted_exit_code=code => code == exit,
+  )
   let text = result.stdout_text()
   if coverage {
     guard text.split_once("----- BEGIN MOONBIT COVERAGE -----")
@@ -105,15 +106,7 @@ async fn check_agent() -> Unit {
   assert_false(quiet.any(e => e is { "event": "stdout" | "stderr", .. }))
   assert_eq(quiet.length(), 8)
   assert_eq(logs.length(), 10)
-  let failed = @process.run(
-    "moon",
-    ["run", "--deny-warn", "examples/agent_events", "--", "--fail"],
-    stdout=Collect,
-    stderr=Collect,
-    accepted_exit_code=_ => true,
-  )
-  assert_true(failed.exit_code != 0)
-  let events = agent_records(failed.stdout_text())
+  let events = agent_records(example("agent_events", "--fail", exit=1))
   guard events.last()
     is Some(
       {
@@ -159,52 +152,33 @@ async fn check_selection() -> Unit {
   assert_true(indexed.contains("dependency\nplan\ntask\n"))
   assert_true(indexed.contains("Index selection = succeeded"))
   assert_true(indexed.contains("Print index · succeeded ("))
-  let summary = example("selection", "--summary")
-  assert_true(summary.contains("Index selection = omitted"))
-  assert_true(summary.contains("Count terms · succeeded ("))
-  assert_false(summary.contains("Print index ·"))
-  let failure = @process.run(
-    "moon",
-    ["run", "--deny-warn", "examples/selection", "--", "--fail"],
-    stdout=Collect,
-    stderr=Collect,
-    accepted_exit_code=_ => true,
-  )
-  assert_true(failure.exit_code != 0)
-  let output = failure.stdout_text()
-  assert_true(output.contains("Index selection = skipped"))
-  assert_true(output.contains("Check input · failed (exit 1)"))
-  assert_true(
-    output.has_suffix("Count terms · skipped\nPrint index · skipped\n"),
-  )
 }
 
 ///|
 async fn main {
   let en = @fs.read_text("README.mbt.md")
   let zh = @fs.read_text("README.zh-CN.md")
-  let root = paired_examples(en, zh, ".")
-  let script = @fs.read_text("examples/composition/checks.mbtx")
-  guard script
-    .split("///|")
-    .any(part => {
-      let code = part.trim()
-      code.has_prefix("async fn build(") &&
-      root.contains("```moonbit nocheck\n///|\n\{code}")
-    }) else {
-    fail("Keep the opening example in sync with checks.mbtx")
-  }
+  let root = examples(en)
+  assert_eq(root, examples(zh), msg="Code blocks differ between root guides")
+  check_snippet(root, "examples/composition/checks.mbtx", "async fn build(")
   let order = example("composition", "").trim_end().to_owned()
   assert_true(
     order == "Start\nLeft\nRight\nJoined" ||
     order == "Start\nRight\nLeft\nJoined",
     msg=order,
   )
-  assert_true(
-    example("sharing", "").contains("p & p.refresh() → nodes=2, starts=2"),
-  )
-  assert_true(example("inspection", "tree").contains("parallel"))
-  assert_true(example("inspection", "dot").contains("n1 -> n3"))
+  // moon testcli verifies these transcripts without coverage instrumentation.
+  if @env.args() is [_, "--coverage"] {
+    for
+      (name, mode) in [
+        ("sharing", ""),
+        ("inspection", "tree"),
+        ("inspection", "dot"),
+        ("selection", "--summary"),
+      ] {
+      example(name, mode) |> ignore
+    }
+  }
   let started = example("inspection", "run").trim().split("\n").to_array()
   assert_eq(started.length(), 5)
   assert_eq(started[4].to_owned(), "Join")
@@ -227,20 +201,10 @@ async fn main {
       fail("Link to the English walkthrough for \{dir} from the root guides")
     }
     let blocks = examples(@fs.read_text(dir + "/README.md"))
-    let path = dir + "/main.mbt"
     if dir == "examples/inspection" && !blocks.contains(diagram) {
       fail("Regenerate the diagram in the inspection walkthrough")
     }
-    let source = @fs.read_text(path)
-    let mut matched = false
-    for part in source.split("///|") {
-      let code = part.trim()
-      if code.has_prefix(signature) {
-        matched = blocks.contains("```moonbit nocheck\n///|\n\{code}")
-        break
-      }
-    }
-    guard matched else { fail("Update the guides in \{dir} from \{path}") }
+    check_snippet(blocks, dir + "/main.mbt", signature)
   }
   println("Verified the quick start and English example guides")
 }

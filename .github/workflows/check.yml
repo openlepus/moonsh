@@ -37,14 +37,18 @@ jobs:
       - run: moon check --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --release --deny-warn
-      - name: Compose plans, compare invocations and inspect dependencies
+      - name: Compose plans
+        run: moon run --target ${{ matrix.target }} --deny-warn examples/composition
+      - name: Verify CLI output and exit status
+        if: matrix.sdk == 'stable'
+        run: moon testcli test --target ${{ matrix.target }} examples/cli.md
+      - name: Smoke test previews on LLVM
+        if: matrix.target == 'llvm'
         run: |
-          moon run --target ${{ matrix.target }} --deny-warn examples/composition
-          moon run --target ${{ matrix.target }} --deny-warn examples/sharing
-          moon run --target ${{ matrix.target }} --deny-warn examples/inspection -- tree
-          moon run --target ${{ matrix.target }} --deny-warn examples/inspection -- dot
-      - name: Preview the sample build
-        run: moon run --target ${{ matrix.target }} --deny-warn examples/build_workflow -- examples/build_workflow/sample package
+          moon run --target llvm --deny-warn examples/sharing
+          moon run --target llvm --deny-warn examples/inspection -- tree
+          moon run --target llvm --deny-warn examples/inspection -- dot
+          moon run --target llvm --deny-warn examples/build_workflow -- examples/build_workflow/sample package
 
   quality:
     name: Package and coverage

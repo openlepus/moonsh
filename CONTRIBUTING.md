@@ -51,17 +51,15 @@ moon fmt . .github/scripts/*.mbtx examples/composition/*.mbtx examples/build_wor
 moon check --deny-warn
 moon test --deny-warn
 moon test --target native --deny-warn
-moon run --deny-warn examples/composition
-moon run --deny-warn examples/sharing
-moon run --deny-warn examples/inspection -- tree
-moon run --deny-warn examples/inspection -- dot
-moon run --deny-warn examples/selection
-moon run --deny-warn examples/selection -- --summary
+moon testcli test --target wasm examples/cli.md
+moon testcli test --target native examples/cli.md
 moon run --deny-warn .github/scripts/examples.mbtx
 moon run --deny-warn .github/scripts/build_workflow.mbtx
 moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published
 moon package --list
 ```
+
+Use [Mooncram cases](examples/cli.md) for deterministic CLI output and exit codes. Run `moon testcli update --dry-run examples/cli.md` to preview changes. Review each diff against the intended behavior, edit the affected expectations and rerun both targets. Match variable durations with numeric patterns. Keep checks for concurrent ordering, correlated events and terminal redraws in the standalone scripts.
 
 Review the generated `.mbti` diff for public API changes. CI tests debug and release builds, runs the examples and checks the package. The examples script checks links from both root guides, compares their code blocks and verifies each walkthrough against its source. The build workflow script runs the README code in a temporary Git project and checks the diagram and the source ZIP. The examples and design notes stay out of the published package.
 
