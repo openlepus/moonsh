@@ -1,4 +1,5 @@
 import {
+  "moonbit-community/displaytext",
   "openlepus/moonsh" @sh,
   "moonbitlang/core/async",
   "moonbitlang/core/async/process",

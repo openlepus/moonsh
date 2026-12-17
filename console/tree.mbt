@@ -63,14 +63,10 @@ pub fn preview(view : @sh.PlanView) -> String {
 }
 
 ///|
-/// Conservatively allow two columns for non-ASCII code points, including
-/// ambiguous-width characters in task labels and branch markers.
+/// The default narrow policy keeps ambiguous symbols, including the box
+/// drawing characters in the tree, at one cell.
 fn columns(text : String) -> Int32 {
-  let mut width = 0
-  for ch in text {
-    width += if ch.is_ascii() { 1 } else { 2 }
-  }
-  width
+  @displaytext.DisplayText(text).width()
 }
 
 ///|
@@ -103,7 +99,7 @@ fn fits_tree(rows : Array[TreeRow], size : String) -> TreeSize? {
   // Leave the terminal's last column unused to avoid a wrapped row.
   let longest_time = duration(9_223_372_036_854_775_807L)
   let longest_error : @sh.Outcome = Failed(SystemCode(-2_147_483_648))
-  let extra = 2 +
+  let extra = 1 +
     3 +
     longest_time.length() +
     Show::to_string(longest_error).length()
@@ -112,11 +108,11 @@ fn fits_tree(rows : Array[TreeRow], size : String) -> TreeSize? {
     rows
     .iter()
     .all(row => {
-      let rest = match row.node {
-        Some(_) => widest - row.prefix.length() + extra
-        None => columns(row.label)
+      let cells = match row.node {
+        Some(_) => widest + extra
+        None => row.prefix.length() + columns(row.label)
       }
-      columns(row.prefix) + rest < width
+      cells < width
     }) else {
     return None
   }

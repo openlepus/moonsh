@@ -1,4 +1,50 @@
 ///|
+test "narrow terminals clip at grapheme boundaries and count the ellipsis" {
+  assert_eq(columns("A·…"), 3)
+  assert_eq(columns("│  ├─ └─ ⎿  "), 12)
+  assert_eq(columns("○▶✓✗–"), 5)
+  assert_eq(columns("e\u0301索引👩‍💻"), 7)
+  assert_eq(clip("text", 0), "")
+  assert_eq(clip("text", 1), "…")
+  assert_eq(clip("text", 3), "te…")
+  assert_eq(clip("索引", 2), "…")
+  assert_eq(clip("索引", 3), "索…")
+  assert_eq(clip("e\u0301xy", 2), "e\u0301…")
+  assert_eq(clip("👩‍💻xy", 3), "👩‍💻…")
+  assert_eq(clip("👩‍💻xy", 2), "…")
+}
+
+///|
+test "reassemble graphemes across fragments and reclip after a resize" {
+  let tail = LogTail::new()
+  tail.append({ stream: Stdout, text: "e", newline: false, })
+  let line = tail.lines[0]
+  assert_eq(line.visible(4), "e")
+  tail.append({ stream: Stdout, text: "\u0301👩‍", newline: false, })
+  tail.append({ stream: Stdout, text: "💻\u001b\r", newline: true, })
+  assert_eq(line.visible(4), "e\u0301👩‍💻…")
+  assert_eq(line.visible(2), "e\u0301…")
+  assert_eq(line.visible(5), "e\u0301👩‍💻  ")
+  let rows = []
+  tail.render(rows, "│  ", 1, 11)
+  assert_eq(rows, [tint("90", "│  ⎿  ") + "e\u0301👩‍💻…"])
+}
+
+///|
+test "a single cluster cannot exhaust the log budget" {
+  let tail = LogTail::new()
+  tail.append({ stream: Stdout, text: "ok e", newline: false, })
+  for _ in 0..<128 {
+    tail.append({ stream: Stdout, text: "\u0301".repeat(128), newline: false, })
+  }
+  assert_eq(tail.lines[0].text, "ok …")
+  assert_true(tail.lines[0].clipped)
+  tail.append({ stream: Stdout, text: "end", newline: true, })
+  tail.append({ stream: Stdout, text: "next", newline: true, })
+  assert_eq(tail.lines.map(l => l.text), ["ok …", "next"])
+}
+
+///|
 test "logical lines stay bounded across independent channel fragments" {
   let tail = LogTail::new()
   tail.append({ stream: Stdout, text: "part", newline: false, })
@@ -17,7 +63,8 @@ test "logical lines stay bounded across independent channel fragments" {
   }
   assert_eq(tail.count, 4L)
   let line = tail.lines.last().unwrap()
-  assert_true(line.clipped && columns(line.text) <= LOG_COLUMNS)
+  assert_true(line.clipped && line.text.length() <= LOG_UNITS)
+  assert_true(columns(line.visible(2000)) <= LOG_COLUMNS)
   assert_eq(clip(line.text, 6), "界🌙…")
   for i in 0..<1000 {
     tail.append({ stream: Stderr, text: i.to_string(), newline: true, })

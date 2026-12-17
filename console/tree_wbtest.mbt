@@ -87,6 +87,20 @@ fn capture_tree(frames : Array[String]) -> @sh.Reporter {
 }
 
 ///|
+async test "live timers align narrow symbols, wide labels and grapheme clusters" {
+  let labels = ["·", "索引", "e\u0301", "👩‍💻", "A\u001bB\r"]
+  let plan = @sh.par(labels.map(name => @sh.task(name, () => ())))
+  let frames = []
+  plan.run(reporter=capture_tree(frames))
+  let first = frames[0]
+  for padded in ["·   ", "索引", "e\u0301   ", "👩‍💻  ", "A B "] {
+    assert_true(
+      first.contains(padded + " 00:") || first.contains(padded + " --:"),
+    )
+  }
+}
+
+///|
 async test "one refreshing tree retains finished durations after the last redraw" {
   let frames = []
   let reports = []

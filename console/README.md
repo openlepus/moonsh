@@ -65,7 +65,9 @@ A shared task can appear in several branches. It has one timer and counts once. 
 | Failed | Latest ten lines |
 | Waiting, skipped or silent | No extra rows |
 
-The tree reserves space for the plan and stop reason. It prioritizes failure diagnostics, then running and cancelled tasks, then success counts. An ellipsis marks earlier lines or clipped text. A partial line counts once, including at EOF. The display retains a prefix of at most 512 estimated columns per line and clips it to the terminal width. Redrawing replaces previous text in place.
+The tree reserves space for the plan and stop reason. It prioritizes failure diagnostics, then running and cancelled tasks, then success counts. An ellipsis marks earlier lines or clipped text. A partial line counts once, including at EOF. Redrawing replaces previous text in place.
+
+Tree uses [displaytext](https://mooncakes.io/docs/moonbit-community/displaytext) to align labels and clip logs at grapheme boundaries. Ambiguous-width symbols and tree connectors occupy one cell. Terminals configured to render these symbols as wide may align columns differently. Each log line displays up to 512 cells within the available terminal width. Tree retains at most 1,024 UTF-16 code units per line so even a long sequence of combining marks has a fixed limit.
 
 **Plain** keeps a full transcript when selected from the start. For a task named `Compile`, stdout appears as `[Compile] ...` and stderr as `[Compile stderr] ...` on their respective streams. Repeated labels get a node ID. Overlapping runs add a run ID. Messages retain their order within each stream. The progress counter advances only when a task finishes.
 
