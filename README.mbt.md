@@ -120,6 +120,8 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `@sh.context()`, `ctx["Build"] <+ "moon build"` | Construct a command or plan in a synchronous helper. |
 | `sh.at(dir)`, `sh.env(vars)`, `sh.accept([0, 1])` | Derive a working directory, environment or set of accepted exit codes. Only zero succeeds by default. |
 | `plan.within(ms)`, `plan.run(jobs=2)` | Set a timeout including queue time or execute a plan directly. Each submission has its own job limit, which defaults to two. |
+| `@sh.script(workflow, jobs=2, shared=true)` | Share two slots across submissions and direct commands. A pipeline uses one slot. |
+| `sh.scope(label, child => { ... })` | [Submit and await child work](https://github.com/openlepus/moonsh/blob/main/examples/sharing/README.md#share-a-job-limit) without holding a shared slot. Use this for nested scripts, including with `jobs=1`. |
 | `@sh.script(workflow, reporter=@console.plain)` | Import [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md) for line-by-line progress, task-labelled command output and a timed report. |
 | `plan.run(reporter=@console.tree)` | Follow task timers and recent output in a live tree. Use Plain for a full transcript. CI and redirected output select Plain automatically. |
 | `@jsonl.reporter(write_line, logs=true, on_error~)` | Send [JSON Lines](https://github.com/openlepus/moonsh/blob/main/jsonl/README.md) to a dedicated destination. Omit `logs=true` for lifecycle events only. Child output can contain sensitive or untrusted text. |

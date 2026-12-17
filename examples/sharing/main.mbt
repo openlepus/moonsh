@@ -20,6 +20,23 @@ async fn count_starts() -> Unit {
 }
 
 ///|
+async fn compare_indexes(sh : @sh.Shell) -> Unit {
+  let compare = sh.scope("Compare indexes", child => {
+    let before = "red\nblue\n"
+    let after = "blue\nred\n"
+    let @sh.Job(left) = child <+ "printf %s \{before} | sort"
+    let @sh.Job(right) = child <+ "printf %s \{after} | sort"
+    assert_eq(left.wait(), right.wait())
+  })
+  let @sh.Spawn(first) = sh[compare]
+  let @sh.Spawn(second) = sh[compare]
+  first.wait()
+  second.wait()
+}
+
+///|
 async fn main {
   count_starts()
+  @sh.script(compare_indexes, jobs=2, shared=true)
+  println("Two comparisons completed with a shared limit of 2")
 }

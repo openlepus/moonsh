@@ -37,7 +37,7 @@ enum Request {
 fn Request::step(self : Request) -> Plan {
   match self {
     Ready(p) => p
-    Observe(read) => task("Await", () => read() |> ignore)
+    Observe(read) => plan(Leaf("Await", Coordinate(_ => read() |> ignore)))
   }
 }
 
@@ -80,7 +80,7 @@ pub impl Submit for Await with fn submit(sh, request) {
   match request {
     Observe(read) => Await(read())
     Ready(p) => {
-      p.run(jobs=sh.state.jobs, reporter?=sh.state.reporter)
+      sh.state.executor.run(p)
       Await(None)
     }
   }
@@ -115,7 +115,7 @@ pub impl Submit for Report with fn submit(sh, request) {
   }
   let plan = p.compile_plan()
   let report = RunReport::new(plan.view)
-  plan.execute(sh.state.jobs, Some(report), reporter?=sh.state.reporter) catch {
+  plan.execute(sh.state.executor, Some(report)) catch {
     error => if !report.failed() { raise error }
   }
   // The final action may have handled cancellation locally for cleanup.
@@ -134,13 +134,16 @@ pub impl Submit for Spawn with fn submit(sh, request) {
   // Waiting on a handle preserves the existing Await action's error boundary.
   // It does not submit the underlying plan a second time.
   let p = request.step()
-  let reporter = if request is Ready(_) { state.reporter } else { None }
+  let executor = match request {
+    Ready(_) => state.executor
+    Observe(_) => { ..state.executor, reporter: None, }
+  }
   state.owners += 1
   let task = state.group.spawn(() => {
     defer {
       state.owners -= 1
     }
-    p.run(jobs=state.jobs, reporter?)
+    executor.run(p)
     sh.check_finished()
   })
   Spawn(started(task, _ => None))

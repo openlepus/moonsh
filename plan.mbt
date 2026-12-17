@@ -9,8 +9,7 @@ pub type Plan = Input[Node]
 
 ///|
 priv enum Expression {
-  Command(String, String, @process.Cmd)
-  Action(String, async () -> Unit)
+  Leaf(String, Work)
   Serial(Array[Plan])
   Parallel(Array[Plan])
   Deadline(Int32, Plan)
@@ -98,14 +97,14 @@ pub impl BitAnd for Input[Node] with fn land(left, right) {
 ///|
 /// Wrap an existing command whose argv, cwd and environment stay opaque.
 pub fn step(label : String, cmd : @process.Cmd) -> Plan {
-  plan(Command(label, "<command>", cmd))
+  plan(Leaf(label, Command("<command>", cmd)))
 }
 
 ///|
 /// Defer a closure until the plan runs. Only the label appears in previews
 /// and stage diagnostics, so keep private values in the closure.
 pub fn task(label : String, work : async () -> Unit) -> Plan {
-  plan(Action(label, work))
+  plan(Leaf(label, Action(work)))
 }
 
 ///|

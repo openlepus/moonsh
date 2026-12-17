@@ -10,6 +10,7 @@ p & p → nodes=1, starts=1
 p & p.refresh() → nodes=2, starts=2
 q & q → nodes=1, starts=1
 p + p.refresh() → nodes=2, starts=2
+Two comparisons completed with a shared limit of 2
 ```
 
 ## [Inspection](inspection/README.md)

@@ -153,7 +153,7 @@ pub async fn PlanView::node(self : PlanView, plan : Plan) -> NodeRef {
 async fn Input::resolve_leaf(self : Plan) -> (NodeId, String) {
   let node = self()
   match node.expr {
-    Command(label, _, _) | Action(label, _) => (node.id, label)
+    Leaf(label, _) => (node.id, label)
     _ => raise CompositePlan
   }
 }
