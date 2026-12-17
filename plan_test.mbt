@@ -67,8 +67,8 @@ async fn observe(c : Count) -> Unit {
 async test "all parallel subtrees share one run budget and actions stay lazy" {
   let c = Count::{ active: 0, peak: 0, done: 0, }
   let job = @sh.action("observe", observe, c)
-  let pair = @sh.par([job, job])
-  let plan = @sh.par([pair, pair, pair])
+  let pair = @sh.par([job, job.refresh()])
+  let plan = @sh.par([pair, pair.refresh(), pair.refresh()])
   assert_true(plan.preview().contains("observe [MoonBit]"))
   assert_eq(c.done, 0)
   plan.run(jobs=2)

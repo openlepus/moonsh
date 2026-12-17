@@ -27,54 +27,110 @@ pub impl Show for StageError with fn output(self, logger) {
 /// A pipeline or a MoonBit action occupies one slot.
 pub async fn Input::run(self : Plan, jobs~ : Int32 = 2) -> Unit {
   guard jobs > 0 else { fail("jobs must be positive") }
-  self.schedule({ slots: @semaphore.Semaphore(jobs), failed: false, })
+  let plan = self.compile_plan()
+  let state = Schedule::{
+    plan,
+    slots: @semaphore.Semaphore(jobs),
+    failed: false,
+    signals: Map([]),
+  }
+  state.schedule(plan.view.tree)
 }
 
 ///|
-/// One gate per run prevents an inner failure from admitting queued work
-/// before cancellation has reached the other groups.
+/// A signal is private to one submission. Waiting for a prerequisite or
+/// another occurrence must never hold a job slot.
+priv struct Completion {
+  ready : @async.Cond
+  mut started : Bool
+  mut done : Bool
+}
+
+///|
+/// Close the shared gate on failure before a released slot can wake a peer.
 priv struct Schedule {
+  plan : Compiled
   slots : @semaphore.Semaphore
   mut failed : Bool
+  signals : Map[NodeId, Completion]
 }
 
 ///|
-async fn Input::title(self : Plan) -> String {
-  match self() {
-    Command(label, _, _) | Action(label, _) => label
-    Serial(_) => "sequence"
-    Parallel(_) => "parallel"
-    Deadline(_, child) => child.title()
+fn Schedule::signal(self : Schedule, id : NodeId) -> Completion {
+  match self.signals.get(id) {
+    Some(signal) => signal
+    None => {
+      let signal = Completion::{
+        ready: @async.Cond(),
+        started: false,
+        done: false,
+      }
+      self.signals[id] = signal
+      signal
+    }
   }
 }
 
 ///|
-async fn Input::schedule(self : Plan, state : Schedule) -> Unit {
-  guard !state.failed else { return }
-  match self() {
-    Serial(steps) =>
-      for child in steps {
-        child.schedule(state)
+async fn Completion::wait(self : Completion) -> Unit noraise {
+  while !self.done {
+    self.ready.wait()
+  }
+}
+
+///|
+/// The first occurrence owns the work and any deadline. Other references
+/// join it, including references reached before all prerequisites are ready.
+async fn Schedule::once(
+  self : Schedule,
+  id : NodeId,
+  f : async () -> Unit,
+) -> Unit {
+  let signal = self.signal(id)
+  if signal.started {
+    signal.wait()
+  } else {
+    signal.started = true
+    f()
+    signal.done = true
+    signal.ready.broadcast()
+  }
+}
+
+///|
+async fn Schedule::schedule(self : Schedule, p : Position) -> Unit {
+  guard !self.failed else { return }
+  match p.kind {
+    Sequence =>
+      for child in p.children {
+        self.schedule(child)
       }
-    Parallel(steps) =>
+    Parallel =>
       @async.with_task_group(group => {
-        for child in steps {
-          group.spawn_bg(() => child.schedule(state))
+        for child in p.children {
+          group.spawn_bg(() => self.schedule(child))
         }
       })
-    Deadline(ms, child) =>
-      @async.with_task_group(group => {
-        // Close the gate before cancellation unwinds the timed-out subtree.
-        group.spawn_bg(no_wait=true) <| () => {
-          @async.sleep(ms)
-          state.failed = true
-          raise TimedOut(child.title(), ms)
-        }
-        child.schedule(state)
+    Deadline(ms) =>
+      self.once(p.id, () => {
+        @async.with_task_group(group => {
+          group.spawn_bg(no_wait=true) <| () => {
+            @async.sleep(ms)
+            self.failed = true
+            raise TimedOut(p.label, ms)
+          }
+          self.schedule(p.children[0])
+        })
       })
-    Command(label, _, cmd) =>
-      execute_stage(state, label, () => cmd.run() |> ignore)
-    Action(label, f) => execute_stage(state, label, f)
+    Command | Action =>
+      self.once(p.id, () => {
+        let view = self.plan.view
+        let index = view.index[p.id]
+        for parent in view.vertices[index].parents {
+          self.signal(view.vertices[parent].positions[0].id).wait()
+        }
+        execute_stage(self, p.label, self.plan.work[index].invoke)
+      })
   }
 }
 
