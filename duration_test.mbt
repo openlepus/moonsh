@@ -30,6 +30,44 @@ async test "one shared node has one frozen duration across inspections" {
 }
 
 ///|
+async test "the timer starts on admission and stops before Finished" {
+  let runs : Array[@sh.RunInfo] = []
+  let starts = []
+  let finishes = []
+  let reports = []
+  let observer : @sh.Reporter = run => {
+    runs.push(run)
+    @sh.listener(
+      on_progress=(node, event) => {
+        match event {
+          Started => starts.push(run.elapsed_ms(node))
+          Finished(_) => finishes.push((node, run.elapsed_ms(node)))
+        }
+      },
+      on_report=r => reports.push(r),
+    )
+  }
+  let task = @sh.task("Worker", () => {
+    // Give the other worker a chance to queue without assuming which wins.
+    @async.pause()
+    if starts.length() == 1 {
+      let run = runs[0]
+      let timers = run.view().nodes().map(node => run.elapsed_ms(node))
+      assert_true(timers is [Some(_), None] || timers is [None, Some(_)])
+    }
+  })
+  (task & task.refresh()).run(jobs=1, reporter=observer)
+  assert_true(starts is [Some(_), Some(_)])
+  assert_eq(finishes.length(), 2)
+  guard reports is [report] else { fail("Expected a single report") }
+  for (node, elapsed) in finishes {
+    assert_true(elapsed is Some(_))
+    assert_eq(report.duration_ms(node), elapsed)
+    assert_eq(runs[0].elapsed_ms(node), elapsed)
+  }
+}
+
+///|
 async test "failed and cancelled tasks keep durations while skipped tasks have none" {
   let reports = []
   let stop = @sh.task("Stop", () => raise Failure("stopped"))

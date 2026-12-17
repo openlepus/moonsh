@@ -80,7 +80,7 @@ pub impl Submit for Await with fn submit(sh, request) {
   match request {
     Observe(read) => Await(read())
     Ready(p) => {
-      p.run(jobs=sh.state.jobs)
+      p.run(jobs=sh.state.jobs, reporter?=sh.state.reporter)
       Await(None)
     }
   }
@@ -96,14 +96,17 @@ pub impl Submit for Run with fn submit(sh, request) {
 /// An action can use its receiver after the body returns. A plain child
 /// process cannot, so only submitted plans need to extend the lifetime.
 pub impl Submit for Spawn with fn submit(sh, request) {
-  let p = request.step()
   let state = sh.state
+  // Waiting on a handle preserves the existing Await action's error boundary.
+  // It does not submit the underlying plan a second time.
+  let p = request.step()
+  let reporter = if request is Ready(_) { state.reporter } else { None }
   state.owners += 1
   let task = state.group.spawn(() => {
     defer {
       state.owners -= 1
     }
-    p.run(jobs=state.jobs)
+    p.run(jobs=state.jobs, reporter?)
     sh.check_finished()
   })
   Spawn(started(task, _ => None))

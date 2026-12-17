@@ -9,6 +9,7 @@ struct Shell {
 priv struct ScriptState {
   group : @async.TaskGroup
   jobs : Int32
+  reporter : Reporter?
   mut owners : Int32
   mut unfinished : Int32
 }
@@ -18,14 +19,23 @@ pub suberror ScopeClosed
 
 ///|
 /// Give each submitted plan its own job budget. The group joins every task.
+/// The reporter observes plan submissions, including background plans.
+/// Direct commands and waits on existing handles do not open a new run.
 pub async fn script(
   body : async (Shell) -> Unit,
   ctx~ : Context = context(),
   jobs~ : Int32 = 2,
+  reporter? : Reporter,
 ) -> Unit {
   guard jobs > 0 else { fail("jobs must be positive") }
   @async.with_task_group(group => {
-    let state = ScriptState::{ group, jobs, owners: 1, unfinished: 0, }
+    let state = ScriptState::{
+      group,
+      jobs,
+      reporter,
+      owners: 1,
+      unfinished: 0,
+    }
     defer {
       state.owners -= 1
     }
