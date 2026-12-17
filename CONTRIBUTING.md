@@ -80,6 +80,29 @@ moon coverage report -f coveralls -o _build/coveralls.json
 moon run --deny-warn .github/scripts/summary.mbtx
 ```
 
+## Build a release archive locally
+
+The Check workflow and the semantic-release preparation hook use the same [Moonsh plan](.github/scripts/package.mbtx). Its standalone imports pin a published version of Moonsh and its console reporter. The library itself has no dependency on an earlier release. Update the two script imports together only after the new version resolves on Mooncakes.
+
+Run this in a disposable checkout on Linux with stable MoonBit and `unzip`. The script writes the fixture version into `moon.mod`. It builds the Wasm target, packages the sources and checks ZIP integrity and the embedded manifest in parallel. A second Moonsh ZIP in the output directory fails verification because the release uploader would match both files.
+
+```sh
+moon update
+moon run --deny-warn .github/scripts/package.mbtx -- 0.2.3
+```
+
+To reproduce the underlying build without downloading the orchestration dependency, use a fresh disposable checkout. The [version helper](.github/scripts/prepare.mbtx) uses only MoonBit Core.
+
+```sh
+moon run --deny-warn .github/scripts/prepare.mbtx -- 0.2.3
+moon build --target wasm --deny-warn
+moon package
+unzip -tq _build/publish/openlepus-moonsh-0.2.3.zip
+unzip -p _build/publish/openlepus-moonsh-0.2.3.zip moon.mod | cmp - moon.mod
+```
+
+Both paths create local artifacts. If the published dependency cannot be resolved, the workflow stops. Restore registry access or fix the pin through a PR before retrying the release. Previews use the Core helper in check-only mode for version validation. The Mooncakes job verifies the tag separately and keeps the publication credentials in its own step.
+
 ## Publish a batch
 
 Maintainers choose when to ship a coherent set of changes. Review pending changes about every two weeks, or sooner for an urgent fix. There is no automatic schedule or minimum commit count. The [Check workflow](.github/workflows/check.yml) runs verification only, including when started manually.

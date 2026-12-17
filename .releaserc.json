@@ -23,7 +23,7 @@
       "@semantic-release/exec",
       {
         "verifyReleaseCmd": "moon run --deny-warn .github/scripts/prepare.mbtx -- --check ${nextRelease.version}",
-        "prepareCmd": "moon run --deny-warn .github/scripts/prepare.mbtx -- ${nextRelease.version} && moon package"
+        "prepareCmd": "env -u GITHUB_TOKEN -u GH_TOKEN moon run --deny-warn .github/scripts/package.mbtx -- ${nextRelease.version}"
       }
     ],
     [
