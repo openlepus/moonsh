@@ -9,9 +9,9 @@
 
 English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.zh-CN.md)
 
-**Moonsh is a task orchestration DSL for MoonBit.** A shell command, a MoonBit function and a composition of tasks can all be a `Plan`. Use `+` for sequence and `&` for parallel work.
+**Moonsh is a task orchestration DSL for MoonBit.** Each shell command or MoonBit function can become a reusable `Plan`. Compose plans with `+` for sequence and `&` for parallel work. Inspect dependencies before execution, then follow the same run in a terminal and in automation.
 
-This build compiles once, then runs tests and generates API docs in parallel. When both succeed, it packages the source and calls a MoonBit function to write the artifact manifest.
+In this example, the build compiles the project once, then runs tests and generates API documentation in parallel. Packaging waits for both to succeed. A MoonBit function then writes the artifact manifest.
 
 ```moonbit nocheck
 ///|
@@ -27,30 +27,42 @@ async fn build(sh : @sh.Shell) -> Unit {
 }
 ```
 
-`Step` defines work. `Run` executes the plan and propagates failures. Save the [complete script](https://github.com/openlepus/moonsh/blob/main/examples/composition/checks.mbtx), including `write_manifest`, as `tools/checks.mbtx` and run `moon run tools/checks.mbtx` at a MoonBit module root.
+The pattern on the left controls execution and the return value. `Step` defines a plan without starting it. `Run` executes the plan, waits for completion and propagates failures.
+
+Save the [complete script](https://github.com/openlepus/moonsh/blob/main/examples/composition/checks.mbtx), including its imports and `write_manifest`, as `tools/checks.mbtx`. With stable MoonBit on Linux, run `moon run tools/checks.mbtx` at your module root. The script fetches Moonsh from Mooncakes and writes a list of files in `_build/publish/` to `_build/manifest.json`.
+
+## Follow a run
+
+This [extended workflow](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md#preview-and-run) uses `reporter=@console.tree`. Three checks share two job slots. Successful tasks fold their logs into a line count. In the second run, a failed test keeps its diff visible and blocks packaging.
 
 ![Parallel checks show live output under each task. Successful logs fold to a count. A failed test keeps its diff visible and skips packaging.](https://raw.githubusercontent.com/openlepus/moonsh/main/assets/workflow.gif)
 
-In the [live example](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md#preview-and-run), three checks share two job slots. As the archive task verifies each file, its last three log lines scroll beneath it. On success, they fold into a line count. In the second run, a deliberately failing test leaves the diff visible and blocks packaging.
+Run `moon add openlepus/moonsh` to use Moonsh in a project. One module provides three packages.
 
-Pass `reporter=@console.tree` to `@sh.script` or `plan.run` for the live display. The [console package](https://github.com/openlepus/moonsh/blob/main/console/README.md) automatically switches to line-by-line progress in CI.
+| Import path | Purpose |
+| --- | --- |
+| `openlepus/moonsh` | Compose, inspect and execute plans. Read task outcomes and durations. |
+| [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md) | Display a live task tree with inline logs. Tree switches to line-by-line progress in CI or when output is redirected. |
+| [`openlepus/moonsh/jsonl`](https://github.com/openlepus/moonsh/blob/main/jsonl/README.md#version-1) | Stream JSON Lines v1 events to CI or agents. Opt into command output with `logs=true`. |
+
+To follow one run in the terminal and in an agent, pass `reporter=@sh.reporters([@console.tree, events])`. Configure the JSON Lines reporter `events` to write to a separate stream.
 
 ## Inspect a plan and read its results
 
 Use the same step variables before and after execution. `let @sh.Report(report) = sh[plan]` runs the plan once and returns a `RunReport` even when a task fails. Use it in place of `Run` when you need the results.
 
-The [glossary example](https://github.com/openlepus/moonsh/blob/main/examples/selection/README.md) uses the API from the source checkout. The introductory script pins Moonsh 0.3.0, which supports the shorter `Run` form.
+Each direct query validates the whole plan. For several checks against one snapshot, use `let view = plan.inspect()`. A later submission resolves the plan again.
 
 | Operation | Meaning |
 | --- | --- |
 | `plan.validate()` | Check for cycles and conflicting scopes without starting work. |
 | `plan.contains(archive)` | Check whether the plan includes this particular archive step. |
 | `plan.requires(archive, tests)` | Check whether packaging depends on tests, directly or transitively. Both tasks must be present. |
-| `report[archive]` | Look up the archive's `TaskResult` with its `outcome` and optional `duration_ms`. |
+| `report[archive]` | Look up the archive's `TaskResult?`. A selected task has an `outcome` and optional `duration_ms`. |
 | `report.entries()` | Iterate over `(node, result)` pairs in order of first appearance. A shared task appears once. |
 | `report.check()` | Propagate the original task failure after reading the results. Returns normally on success. |
 
-An omitted task returns `None`. A selected task that never started has a `Skipped` result with no duration. A completed task can take zero milliseconds.
+In the [glossary example](https://github.com/openlepus/moonsh/blob/main/examples/selection/README.md), looking up an omitted task returns `None`. A selected task that never started has a `Skipped` result with no duration. A completed task can take zero milliseconds.
 
 ## API reference
 

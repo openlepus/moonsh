@@ -40,7 +40,7 @@ moon run --deny-warn "$project/tools/verify_archive.mbtx" -- "$archive"
 | `package` | After tests pass, `moon package --list` writes a local ZIP and `unzip -tq` checks it. The sample omits publishing metadata, so the raw log can include repository and license warnings. |
 | `changed` | Check only the guide for a verified documentation-only commit. Otherwise run full CI or stop on a Git error. |
 
-The final command is a separate [smoke check](sample/tools/verify_archive.mbtx) using Moonsh 0.2.0 from Mooncakes. Its first run may need network access. It checks ZIP integrity and the six expected files, including sources, tests and documentation. The [sample's packaging rules](sample/.moonignore) exclude `tools/`. Generated build directories also stay out of the ZIP. Nothing is published.
+The final command runs a [standalone verifier](sample/tools/verify_archive.mbtx) using the same published Moonsh dependency as the [introductory script](../composition/checks.mbtx). Its first run may need network access to Mooncakes. It checks ZIP integrity and the six expected files, including sources, tests and documentation. The [sample's packaging rules](sample/.moonignore) exclude `tools/`. Generated build directories also stay out of the ZIP. Nothing is published.
 
 ## Select output for a terminal or a script
 
@@ -280,6 +280,8 @@ moon run --deny-warn .github/scripts/build_workflow.mbtx
 moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published
 ```
 
-The [fixture](../../.github/scripts/build_workflow.mbtx) exercises commit selection, checks a successful ZIP and introduces compilation and test failures separately. It compares the report with the number of times packaging started and the bytes of the previous ZIP. The separate `--published` check uses `moon package` directly and runs the pinned verifier independently of the checkout's reporting API.
+The [fixture](../../.github/scripts/build_workflow.mbtx) exercises commit selection, checks a successful ZIP and introduces compilation and test failures separately. It compares the report with the number of times packaging started and the bytes of the previous ZIP.
+
+The separate `--published` check runs the introductory script in a temporary copy of the sample, checks the archive name in `_build/manifest.json` and runs the standalone ZIP verifier. Both scripts resolve Moonsh from Mooncakes.
 
 The [inspection tests](inspection_wbtest.mbt) compare node IDs and occurrence paths across the preview and two runs. Reusing the archive in parallel preserves the dependency and yields one outcome for both references. Adding `archive.refresh()` in parallel creates a valid graph that violates the example's rule. The tests use harmless counters for both variants. Moonsh rejects cycles and conflicting deadlines before it starts a run or produces a report.

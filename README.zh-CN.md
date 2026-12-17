@@ -9,7 +9,7 @@
 
 [English](https://github.com/openlepus/moonsh/blob/main/README.mbt.md) · 简体中文
 
-**Moonsh 是面向 MoonBit 的通用任务编排 DSL。** Shell 命令、MoonBit 函数和它们的组合都可以表示为 `Plan`。用 `+` 串行组合任务，用 `&` 并行组合任务。
+**Moonsh 是面向 MoonBit 的通用任务编排 DSL。** Shell 命令和 MoonBit 函数都可以定义成可复用的计划（`Plan`）。用 `+` 串行组合、用 `&` 并行组合。执行前可以检查依赖关系，执行时可以在终端和自动化工具中同时跟踪进度。
 
 在这个构建示例中，编译完成后并行执行测试和 API 文档生成。两项都成功后才打包，最后由 MoonBit 函数写入产物清单。
 
@@ -27,30 +27,42 @@ async fn build(sh : @sh.Shell) -> Unit {
 }
 ```
 
-`Step` 只定义任务，`Run` 执行整个计划并传播错误。将包含 `write_manifest` 的[完整脚本](https://github.com/openlepus/moonsh/blob/main/examples/composition/checks.mbtx)保存为 `tools/checks.mbtx`，在 MoonBit 模块根目录执行 `moon run tools/checks.mbtx`。
+`let` 左侧的模式决定执行方式和返回值。`Step` 定义任务，暂不执行。`Run` 执行计划，等待完成并传播错误。
+
+将包含依赖声明和 `write_manifest` 的[完整脚本](https://github.com/openlepus/moonsh/blob/main/examples/composition/checks.mbtx)保存为 `tools/checks.mbtx`。在 Linux 上使用稳定版 MoonBit，从模块根目录运行 `moon run tools/checks.mbtx`。脚本从 Mooncakes 获取 Moonsh，将 `_build/publish/` 下的文件列表写入 `_build/manifest.json`。
+
+## 跟踪任务执行
+
+下面的[扩展示例](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md#preview-and-run)通过 `reporter=@console.tree` 显示实时任务树。三项检查最多同时执行两项。任务成功后，日志折叠为行数摘要。第二次运行时测试失败，任务树保留了预期值与实际值的差异，并标明打包已跳过。
 
 ![并行任务下方实时显示日志，成功后折叠为行数。测试失败时保留差异并跳过打包。](https://raw.githubusercontent.com/openlepus/moonsh/main/assets/workflow.gif)
 
-[运行示例](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md#preview-and-run)包含三项独立检查，最多同时执行两项。打包任务逐个校验 ZIP 中的文件，任务下方滚动显示最近三行日志，成功后折叠为一行摘要。第二次运行故意让测试失败，任务树保留了预期值与实际值的差异，并标明打包已跳过。
+在项目中运行 `moon add openlepus/moonsh` 添加依赖。一个模块提供三个可按需导入的包。
 
-向 `@sh.script` 或 `plan.run` 传入 `reporter=@console.tree` 即可显示实时任务树。在 CI 环境中，[控制台组件](https://github.com/openlepus/moonsh/blob/main/console/README.md)自动切换为逐行输出。
+| 导入路径 | 用途 |
+| --- | --- |
+| `openlepus/moonsh` | 组合、检查和执行计划，查询任务结果与耗时。 |
+| [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md) | 在实时任务树中显示内嵌日志。在 CI 环境或输出重定向时自动切换为逐行输出。 |
+| [`openlepus/moonsh/jsonl`](https://github.com/openlepus/moonsh/blob/main/jsonl/README.md#version-1) | 向 CI 或 AI Agent 发送 JSON Lines v1 事件。设置 `logs=true` 可同时接收命令输出。 |
+
+传入 `reporter=@sh.reporters([@console.tree, events])` 即可让终端和 AI Agent 同时跟踪一次执行。将 JSON Lines 报告器 `events` 配置为写入单独的输出流。
 
 ## 检查计划与读取结果
 
 执行前检查依赖，执行后用原来的任务变量查询结果。需要读取结果时，将 `Run` 换成 `let @sh.Report(report) = sh[plan]`。计划只执行一次，即使任务失败也能取得 `RunReport`。
 
-[词表示例](https://github.com/openlepus/moonsh/blob/main/examples/selection/README.md)使用当前仓库的 API。开头的脚本固定使用 Moonsh 0.3.0，演示 `Run` 写法。
+每次直接查询都会校验整个计划。需要在同一份快照上做多项检查时，使用 `let view = plan.inspect()`。后续提交执行时会重新解析计划。
 
 | 操作 | 语义 |
 | --- | --- |
 | `plan.validate()` | 检查循环依赖和作用域冲突，不启动任务。 |
 | `plan.contains(archive)` | 按任务身份判断计划是否包含打包任务。 |
 | `plan.requires(archive, tests)` | 检查打包是否直接或间接依赖测试。两个任务均须在计划中。 |
-| `report[archive]` | 查询本次打包的 `TaskResult`，包含 `outcome` 和 `duration_ms`。 |
+| `report[archive]` | 返回 `TaskResult?`。已选入计划的任务包含结果 `outcome` 和可选耗时 `duration_ms`。 |
 | `report.entries()` | 按首次出现的顺序遍历 `(node, result)`。共享任务只出现一次。 |
 | `report.check()` | 读取结果后重新抛出原始任务错误，成功时直接返回。 |
 
-未选入计划的任务返回 `None`。已选入但因前置任务失败而跳过的任务仍有记录，状态为 `Skipped`，耗时为空。已执行任务的耗时可以是 0 毫秒。
+在[词表示例](https://github.com/openlepus/moonsh/blob/main/examples/selection/README.md)中，查询未选入计划的任务会返回 `None`。已选入但因前置任务失败而跳过的任务仍有记录，状态为 `Skipped`，耗时为空。已执行任务的耗时可以是 0 毫秒。
 
 ## API 速查
 
