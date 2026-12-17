@@ -12,11 +12,13 @@ pub async fn capture(@process.Cmd, max_bytes? : Int32) -> String
 
 pub fn context() -> Context
 
+pub fn listener(on_progress? : (NodeRef, Progress) -> Unit, on_report? : (RunReport) -> Unit, background? : async () -> Unit noraise) -> Listener
+
 pub async fn ok(@process.Cmd) -> Bool
 
 pub fn par(ArrayView[Input[Node]]) -> Input[Node]
 
-pub async fn script(async (Shell) -> Unit, ctx? : Context, jobs? : Int32) -> Unit
+pub async fn script(async (Shell) -> Unit, ctx? : Context, jobs? : Int32, reporter? : async (RunInfo) -> Listener noraise) -> Unit
 
 pub fn seq(ArrayView[Input[Node]]) -> Input[Node]
 
@@ -73,7 +75,7 @@ pub async fn Input::inspect(Self[Node]) -> PlanView
 pub async fn Input::preview(Self[Node]) -> String
 pub fn Input::refresh(Self[Node]) -> Self[Node]
 pub async fn Input::render(Self[Node], PlanFormat) -> String
-pub async fn Input::run(Self[Node], jobs? : Int32, on_progress? : (NodeRef, Progress) -> Unit, on_report? : (RunReport) -> Unit) -> Unit
+pub async fn Input::run(Self[Node], jobs? : Int32, reporter? : async (RunInfo) -> Listener noraise, on_progress? : (NodeRef, Progress) -> Unit, on_report? : (RunReport) -> Unit) -> Unit
 #as_free_fn(wait)
 pub async fn[A] Input::wait(Self[Running[A]]) -> A
 pub fn Input::within(Self[Node], Int32) -> Self[Node] raise
@@ -88,6 +90,8 @@ pub impl Mode for Job
 
 pub(all) struct Line(String)
 pub impl Mode for Line
+
+type Listener
 
 type Node
 pub impl Lift for Node
@@ -159,6 +163,12 @@ pub impl Submit for Run
 #derive(Eq, Hash)
 type RunId
 
+type RunInfo
+pub fn RunInfo::elapsed_ms(Self, NodeRef) -> Int64?
+pub fn RunInfo::id(Self) -> RunId
+pub fn RunInfo::jobs(Self) -> Int32
+pub fn RunInfo::view(Self) -> PlanView
+
 type RunReport
 pub fn RunReport::cause(Self) -> StopCause?
 pub fn RunReport::duration_ms(Self, NodeRef) -> Int64?
@@ -221,6 +231,8 @@ pub impl Mode for Text
 pub type Handle[A] = Input[Running[A]]
 
 pub type Plan = Input[Node]
+
+pub type Reporter = async (RunInfo) -> Listener noraise
 
 // Traits
 pub trait Lift {

@@ -65,11 +65,15 @@ priv enum NodeTimer {
 }
 
 ///|
+fn elapsed_since(start : @bench.Timestamp) -> Int64 {
+  (@bench.monotonic_clock_end(start) / 1000.0).to_int64()
+}
+
+///|
 fn NodeTimer::elapsed_ms(self : NodeTimer) -> Int64? {
   match self {
     Pending => None
-    Active(start) =>
-      Some((@bench.monotonic_clock_end(start) / 1000.0).to_int64())
+    Active(start) => Some(elapsed_since(start))
     Stopped(ms) => Some(ms)
   }
 }
@@ -144,6 +148,11 @@ pub fn RunReport::duration_ms(self : RunReport, node : NodeRef) -> Int64? {
 }
 
 ///|
+fn RunReport::elapsed_ms(self : RunReport, node : NodeRef) -> Int64? {
+  self.timer(node).elapsed_ms()
+}
+
+///|
 /// The first cause that stopped scheduling, or None on success.
 pub fn RunReport::cause(self : RunReport) -> StopCause? {
   self.stop
@@ -162,12 +171,19 @@ fn RunReport::start(self : RunReport, index : Int32) -> Unit {
 }
 
 ///|
+fn RunReport::freeze(self : RunReport, index : Int32) -> Unit {
+  if self.timers[index] is Active(start) {
+    self.timers[index] = Stopped(elapsed_since(start))
+  }
+}
+
+///|
 fn RunReport::record(
   self : RunReport,
   index : Int32,
   outcome : Outcome,
 ) -> Unit {
-  self.timers[index] = Stopped(self.timers[index].elapsed_ms().unwrap())
+  self.freeze(index)
   self.results[index] = outcome
   if outcome is Failed(_) {
     self.stop_once(StepFailed({ view: self.snapshot, index, }))

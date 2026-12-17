@@ -28,6 +28,8 @@ pub impl Show for StageError with fn output(self, logger) {
 /// An optional progress callback observes each admitted node on entry
 /// and exit. The report callback runs once after cleanup, before returning
 /// or propagating the original error. Invalid plans trigger neither callback.
+/// When both are supplied, the reporter receives each notification before
+/// the corresponding callback.
 ///
 /// ```mbt check
 /// async test {
@@ -41,27 +43,57 @@ pub impl Show for StageError with fn output(self, logger) {
 pub async fn Input::run(
   self : Plan,
   jobs~ : Int32 = 2,
+  reporter? : Reporter,
   on_progress? : (NodeRef, Progress) -> Unit,
   on_report? : (RunReport) -> Unit,
 ) -> Unit {
   guard jobs > 0 else { fail("jobs must be positive") }
   let plan = self.compile_plan()
-  let report = on_report.map(_ => RunReport::new(plan.view))
+  let report = if reporter is Some(_) || on_report is Some(_) {
+    Some(RunReport::new(plan.view))
+  } else {
+    None
+  }
+  let mut observer = listener()
+  defer (if report is Some(result) {
+    if @async.is_being_cancelled() {
+      result.stop_once(Interrupted)
+    }
+    if observer.on_report is Some(finish) {
+      finish(result)
+    }
+    if on_report is Some(deliver) {
+      deliver(result)
+    }
+  })
+  if reporter is Some(open_run) && report is Some(result) {
+    observer = open_run({ report: result, jobs, })
+  }
+  let progress = match (observer.on_progress, on_progress) {
+    (Some(first), Some(second)) =>
+      Some((node, event) => {
+        first(node, event)
+        second(node, event)
+      })
+    (Some(_), _) => observer.on_progress
+    _ => on_progress
+  }
   let state = Schedule::{
     plan,
-    on_progress,
+    on_progress: progress,
     slots: @semaphore.Semaphore(jobs),
     failed: false,
     signals: Map([]),
     report,
   }
-  defer (if on_report is Some(deliver) && report is Some(result) {
-    if @async.is_being_cancelled() {
-      result.stop_once(Interrupted)
-    }
-    deliver(result)
-  })
-  state.schedule(plan.view.tree)
+  if observer.background is Some(refresh) {
+    @async.with_task_group(group => {
+      group.spawn_bg(no_wait=true, () => refresh())
+      state.schedule(plan.view.tree, refresh_scope=true)
+    })
+  } else {
+    state.schedule(plan.view.tree)
+  }
 }
 
 ///|
@@ -127,12 +159,16 @@ async fn Schedule::once(
 }
 
 ///|
-async fn Schedule::schedule(self : Schedule, p : Position) -> Unit {
+async fn Schedule::schedule(
+  self : Schedule,
+  p : Position,
+  refresh_scope~ : Bool = false,
+) -> Unit {
   guard !self.failed else { return }
   match p.kind {
     Sequence =>
       for child in p.children {
-        self.schedule(child)
+        self.schedule(child, refresh_scope~)
       }
     Parallel =>
       @async.with_task_group(group => {
@@ -163,13 +199,18 @@ async fn Schedule::schedule(self : Schedule, p : Position) -> Unit {
         for parent in view.vertices[index].parents {
           self.signal(view.vertices[parent].positions[0].id).wait()
         }
-        execute_stage(self, p.label, index)
+        execute_stage(self, p.label, index, refresh_scope~)
       })
   }
 }
 
 ///|
-async fn execute_stage(state : Schedule, label : String, index : Int32) -> Unit {
+async fn execute_stage(
+  state : Schedule,
+  label : String,
+  index : Int32,
+  refresh_scope~ : Bool,
+) -> Unit {
   state.slots.acquire()
   let mut completed = false
   defer {
@@ -218,6 +259,14 @@ async fn execute_stage(state : Schedule, label : String, index : Int32) -> Unit 
         outcome = Failed(ActionError)
         raise ActionFailed(label, e)
       }
+  }
+  // A refresh group adds one cancellation boundary for work that would
+  // otherwise run directly in the caller. Parallel and deadline scopes
+  // already have their own boundary. Never yield to their peers between
+  // completing an invocation and recording its result.
+  if refresh_scope && state.report is Some(report) {
+    report.freeze(index)
+    @async.pause()
   }
   completed = true
   outcome = Succeeded
