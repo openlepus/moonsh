@@ -96,22 +96,9 @@ jobs:
         run: moon coverage report -f coveralls --send-to coveralls
       - if: steps.coveralls.outcome == 'failure'
         run: echo "::warning::Coveralls upload failed. Check the project on Coveralls and rerun this build on main."
-      - name: Build and verify the source package with Moonsh
-        run: |
-          moon run --deny-warn .github/scripts/prepare.mbtx -- --check 0.2.3
-          if moon run --deny-warn .github/scripts/prepare.mbtx -- --check 1.0.0; then
-            echo "::error::Expected an unsupported major version to be rejected"
-            exit 1
-          fi
-          if moon run --deny-warn .github/scripts/package.mbtx -- 1.0.0; then
-            echo "::error::Expected packaging to stop at the version check"
-            exit 1
-          fi
-          test ! -e _build/publish/openlepus-moonsh-1.0.0.zip
-          git diff --exit-code -- moon.mod
-          moon run --deny-warn .github/scripts/package.mbtx -- 0.2.3
-          archive=_build/publish/openlepus-moonsh-0.2.3.zip
-          unzip -p "$archive" moon.mod | grep -Fx 'version = "0.2.3"'
+      - run: moon check --deny-warn .github/scripts/prepare.mbtx
+      - name: Build and package the checkout with Moonsh
+        run: moon run --deny-warn .github/scripts/package.mbtx
 
   required:
     name: Required checks

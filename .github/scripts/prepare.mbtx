@@ -2,48 +2,25 @@
 import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/env",
-  "moonbitlang/core/string",
+  "mizchi/semver@0.1.2",
+  "unmbt/moon-manifest@0.5.0" @manifest,
 }
 ----
 
 ///|
-/// Preview and publication must agree on the versions Mooncakes accepts.
-fn validate_version(version : String) -> Unit raise {
-  let parts = version.split(".").to_array()
-  guard parts.length() == 3 else { fail("Expected MAJOR.MINOR.PATCH") }
-  for part in parts {
-    let n = @string.parse_int(part, radix=10)
-    guard n >= 0 && n.to_string() == part.to_owned() else {
-      fail("Invalid release version")
-    }
-  }
-  guard parts[0] == "0" else {
-    fail("Mooncakes currently accepts only 0.x.y releases")
-  }
-}
-
-///|
-/// Validate during a dry run. Only publication stamps the runner's checkout.
+/// Previews and both publication jobs share the same stable 0.x policy.
 async fn main {
   let (version, check_only) = match @env.args() {
     [_, "--check", version] => (version, true)
     [_, version] => (version, false)
     _ => fail("Expected [--check] MAJOR.MINOR.PATCH")
   }
-  validate_version(version)
-  if check_only {
-    return
+  guard @semver.parse(version) is { major: 0, pre: [], build: [], .. } else {
+    fail("Expected a stable 0.x.y release")
   }
-  let source = @fs.read_text("moon.mod")
-  let lines = source.split("\n").map(line => line.to_owned()).to_array()
-  let mut found = false
-  for i, line in lines {
-    if line.has_prefix("version = ") {
-      guard !found else { fail("Duplicate version in moon.mod") }
-      lines[i] = "version = \"\{version}\""
-      found = true
-    }
+  if !check_only {
+    let doc = @manifest.parse(Mod, @fs.read_text("moon.mod"))
+    guard doc.version() is Some(_) else { fail("Missing version in moon.mod") }
+    @fs.write_text("moon.mod", doc.replace_string("version", version))
   }
-  guard found else { fail("Missing version in moon.mod") }
-  @fs.write_text("moon.mod", lines.join("\n"))
 }

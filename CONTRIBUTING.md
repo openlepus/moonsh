@@ -78,28 +78,20 @@ moon coverage report -f coveralls -o _build/coveralls.json
 moon run --deny-warn .github/scripts/summary.mbtx
 ```
 
-## Build a release archive locally
+## Build a source archive locally
 
-The Check workflow and the semantic-release preparation hook use the same [Moonsh plan](.github/scripts/package.mbtx). Its standalone imports pin a published version of Moonsh and its console reporter. The library itself has no dependency on an earlier release. Update the two script imports together only after the new version resolves on Mooncakes.
-
-Run this in a disposable checkout on Linux with stable MoonBit and `unzip`. The script writes the fixture version into `moon.mod`. It builds the Wasm target, packages the sources and checks ZIP integrity and the embedded manifest in parallel. A second Moonsh ZIP in the output directory fails verification because the release uploader would match both files.
+Run the same [Moonsh plan](.github/scripts/package.mbtx) as CI from the repository root. It uses the version in `moon.mod` and leaves the checkout unchanged.
 
 ```sh
 moon update
-moon run --deny-warn .github/scripts/package.mbtx -- 0.2.3
+moon run --deny-warn .github/scripts/package.mbtx
 ```
 
-To reproduce the underlying build without downloading the orchestration dependency, use a fresh disposable checkout. The [version helper](.github/scripts/prepare.mbtx) uses only MoonBit Core.
+The script runs `moon build --target wasm --deny-warn` followed by `moon package`. Run these commands directly to diagnose a build without the script dependencies. The archive is in `_build/publish/`.
 
-```sh
-moon run --deny-warn .github/scripts/prepare.mbtx -- 0.2.3
-moon build --target wasm --deny-warn
-moon package
-unzip -tq _build/publish/openlepus-moonsh-0.2.3.zip
-unzip -p _build/publish/openlepus-moonsh-0.2.3.zip moon.mod | cmp - moon.mod
-```
+The script pins an already published Moonsh and its console reporter. Update both imports together after a release is available on Mooncakes. The library itself has no dependency on an earlier release.
 
-Both paths create local artifacts. If the published dependency cannot be resolved, the workflow stops. Restore registry access or fix the pin through a PR before retrying the release. Previews use the Core helper in check-only mode for version validation. The Mooncakes job verifies the tag separately and keeps the publication credentials in its own step.
+Only release preparation passes a version to the plan. The [version helper](.github/scripts/prepare.mbtx) uses [semver](https://mooncakes.io/docs/mizchi/semver) for the stable 0.x policy and [moon-manifest](https://mooncakes.io/docs/unmbt/moon-manifest) to update the version field in each publishing job's fresh checkout. Previews check the proposed version without writing the manifest.
 
 ## Publish a batch
 

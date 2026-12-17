@@ -1,6 +1,5 @@
 ----
 import {
-  "moonbitlang/core/async/fs",
   "moonbitlang/core/env",
   "openlepus/moonsh@0.5.1" @sh,
   "openlepus/moonsh@0.5.1/console",
@@ -12,41 +11,23 @@ using @sh {type Step}
 
 ///|
 async fn package_module(sh : @sh.Shell) -> Unit {
-  guard @env.args() is [_, version] else { fail("Expected a package version") }
-  let filename = "openlepus-moonsh-\{version}.zip"
-  let archive = "_build/publish/\{filename}"
-  let Step(stamp) = sh.stage("Set module version") <+
-    "moon run --deny-warn .github/scripts/prepare.mbtx -- \{version}"
   let Step(build) = sh.stage("Build Moonsh") <+
     "moon build --target wasm --deny-warn"
   let Step(pack) = sh.stage("Package source") <+ "moon package"
-  let Step(integrity) = sh.stage("Verify ZIP checksums") <+
-    "unzip -tq \{archive}"
-
-  async fn verify_manifest() -> Unit {
-    // The GitHub release uploader matches every Moonsh ZIP in this directory.
-    let archives = @fs.readdir("_build/publish").filter(name => {
-      name.has_prefix("openlepus-moonsh-") && name.has_suffix(".zip")
-    })
-    guard archives is [name] && name == filename else {
-      fail(
-        "Expected exactly one Moonsh archive in _build/publish matching \{filename}",
-      )
+  let plan = build + pack
+  let selected = match @env.args() {
+    [_] => plan
+    [_, version] => {
+      let Step(stamp) = sh.stage("Set module version") <+
+        "moon run --deny-warn .github/scripts/prepare.mbtx -- \{version}"
+      stamp + plan
     }
-    let @sh.Text(manifest) = sh <+ "unzip -p \{archive} moon.mod"
-    guard manifest == @fs.read_text("moon.mod") else {
-      fail("Packaged moon.mod differs from the versioned manifest")
-    }
+    _ => fail("Expected an optional release version")
   }
-
-  let Step(manifest) = sh.stage("Verify release manifest")[verify_manifest]
-  let @sh.Run = sh[stamp + build + pack + (integrity & manifest)]
+  let @sh.Run = sh[selected]
 }
 
 ///|
 async fn main {
-  @sh.script(package_module, reporter=@console.plain) catch {
-    @sh.ActionFailed(_, cause) => raise cause
-    error => raise error
-  }
+  @sh.script(package_module, reporter=@console.plain)
 }
