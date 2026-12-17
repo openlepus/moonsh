@@ -128,7 +128,9 @@ async fn main {
 
 `Line` 立即执行 Git 命令并读取提交哈希。脚本导出 Mermaid 依赖图后，`Run` 启动计划并等待完成。最多同时运行两个任务，整个计划限时 120 秒。测试失败时，脚本跳过打包和清单生成，以非零状态退出。
 
-`stage` 可选，用于指定计划检查、执行进度及错误信息中显示的名称。省略时，`sh <+ "moon build"` 和 `sh[write_manifest(rev)]` 的默认标签分别为 `Command` 和 `Function`。标签中应避免包含敏感信息。
+同步函数 `pipeline` 通过 `sh.stage(label)` 为各个步骤命名。名称会出现在计划预览、执行进度和错误信息中，应避免包含敏感信息。
+
+如需使用默认名称，可将函数声明改为 `async fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan`，再省略 `stage`。直接写 `let Step(compile) = sh <+ "moon build"` 和 `let Step(manifest) = sh[write_manifest(rev)]` 需要异步函数，默认名称分别为 `Command` 和 `Function`。两个任务仍会延迟到计划执行时才启动。
 
 ## 快速开始
 
