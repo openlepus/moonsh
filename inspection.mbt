@@ -71,6 +71,47 @@ pub async fn Input::inspect(self : Plan) -> PlanView {
 }
 
 ///|
+/// Check the entire plan for cycles and incompatible scopes without
+/// starting tasks or reporters. Use inspect() to retain the validated view.
+pub async fn Input::validate(self : Plan) -> Unit {
+  self.inspect() |> ignore
+}
+
+///|
+/// Check whether this plan selects a leaf by identity. An omitted leaf
+/// returns false. A group or deadline wrapper raises CompositePlan.
+pub async fn Input::contains(self : Plan, step : Plan) -> Bool {
+  let view = self.inspect()
+  let (id, _) = step.resolve_leaf()
+  view.index.contains(id)
+}
+
+///|
+/// Check if prerequisite must succeed before target can start, directly
+/// or transitively. Both arguments must be selected leaves. An absent leaf
+/// raises MissingNode and a group or deadline wrapper raises CompositePlan.
+///
+/// ```mbt check
+/// async test {
+///   let read = @sh.task("Read", () => ())
+///   let verify = @sh.task("Verify", () => ())
+///   let publish = @sh.task("Publish", () => ())
+///   let plan = read + verify + publish
+///   plan.validate()
+///   assert_true(plan.contains(verify))
+///   assert_true(plan.requires(publish, read))
+/// }
+/// ```
+pub async fn Input::requires(
+  self : Plan,
+  target : Plan,
+  prerequisite : Plan,
+) -> Bool {
+  let view = self.inspect()
+  view.node(target).requires(view.node(prerequisite))
+}
+
+///|
 /// The outermost group or leaf of the selected expression.
 pub fn PlanView::root(self : PlanView) -> Occurrence {
   { view: self, position: self.tree, }

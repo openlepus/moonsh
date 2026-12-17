@@ -114,15 +114,15 @@ assert_true(view.node(tests).requires(view.node(compile)))
 
 Compare this with `(compile & schema) + (tests & docs)`. That expression explicitly makes documentation wait for compilation. Both plans require the schema before tests. Each answer depends on the selected composition.
 
-**Direct queries and snapshots.** The pending [direct query contract](https://github.com/openlepus/moonsh/issues/61) expresses the same checks using the original leaves. Each query validates the whole plan once. Use one inspection snapshot when several answers must describe the same resolution of a dynamic input. Independent inspections and later submissions can resolve the input again.
+**Direct queries and snapshots.** Use the original leaves to check a dependency, for example `pipeline.requires(docs, schema)`. Each async query validates the whole plan once. Use one inspection snapshot when several answers must describe the same resolution of a dynamic input. Independent inspections and later submissions can resolve the input again.
 
-| Direct query under design | Semantics |
+| Direct query | Semantics |
 | --- | --- |
 | `plan.validate()` | Check cycles and scope ownership without starting tasks or opening a reporter. |
 | `plan.contains(step)` | Check selection by leaf identity. An omitted leaf returns false. |
 | `plan.requires(target, prerequisite)` | Test strict precedence, including transitive dependencies. A missing endpoint raises `MissingNode`. A selected leaf never requires itself in a valid plan. |
 
-Groups and deadline wrappers are valid receivers. Passing one as a leaf argument raises `CompositePlan`. The existing inspection API below also exposes groups and individual positions.
+Groups and deadline wrappers are valid receivers. Passing one as a leaf argument raises `CompositePlan`. Use the inspection view below to traverse groups, inspect individual positions or check all tasks sharing a label.
 
 | API | Contract |
 | --- | --- |
