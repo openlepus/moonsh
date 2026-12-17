@@ -176,7 +176,7 @@ Within one run, `p & p` shares one execution. Use `p & p.refresh()` for two inde
 
 Only literal pipes connect processes. A literal newline separates sequential commands. In `sh <+ "printf %s \{name} | sort"`, the value of `name` remains one argument even if it contains spaces or pipes. Interpolate `String` or `Int32` within an argument. An `Array[String]` must occupy a whole argument position and expands to one argument per element.
 
-Moonsh launches programs directly. Templates do not support shell quoting, redirects, globbing, command substitution or `&&`. Use `sh.command(program, args)` for a dynamic executable or an explicit argument list.
+Moonsh launches programs directly. Templates do not support shell quoting, redirects, globbing, command substitution or `&&`. Use `sh.command(program, args)` for a dynamic executable or an explicit argument list. To select a particular executable, pass its absolute path. A [child `PATH` override](https://github.com/openlepus/moonsh/blob/main/docs/known-issues.md#a-private-path-may-select-the-wrong-program) may leave bare-name lookup unchanged.
 
 ## Execution controls
 
@@ -208,4 +208,4 @@ The [run report](https://github.com/openlepus/moonsh/blob/main/docs/design.md#ru
 - [Inspect dependencies and export Mermaid or Graphviz DOT](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md)
 - [Select checks by Git commit and verify the source archive](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
 
-[Design limits and references](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [Contributing](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)
+[Known issues](https://github.com/openlepus/moonsh/blob/main/docs/known-issues.md) · [Design limits and references](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [Contributing](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)
