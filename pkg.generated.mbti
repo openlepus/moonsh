@@ -70,7 +70,7 @@ pub(all) struct Input[T](async () -> T)
 pub async fn Input::inspect(Self[Node]) -> PlanView
 pub async fn Input::preview(Self[Node]) -> String
 pub fn Input::refresh(Self[Node]) -> Self[Node]
-pub async fn Input::run(Self[Node], jobs? : Int32) -> Unit
+pub async fn Input::run(Self[Node], jobs? : Int32, on_report? : (RunReport) -> Unit) -> Unit
 #as_free_fn(wait)
 pub async fn[A] Input::wait(Self[Running[A]]) -> A
 pub fn Input::within(Self[Node], Int32) -> Self[Node] raise
@@ -114,6 +114,15 @@ pub(all) enum OccurrenceKind {
   Deadline(Int32)
 }
 
+#derive(Eq)
+pub(all) enum Outcome {
+  Succeeded
+  Failed(StepFailure)
+  Cancelled
+  Skipped
+}
+pub impl Show for Outcome
+
 type Part
 
 type PlanView
@@ -131,6 +140,16 @@ pub(all) enum Run {
 }
 pub impl Mode for Run
 pub impl Submit for Run
+
+#derive(Eq, Hash)
+type RunId
+
+type RunReport
+pub fn RunReport::cause(Self) -> StopCause?
+pub fn RunReport::entries(Self) -> Array[(NodeRef, Outcome)]
+pub fn RunReport::id(Self) -> RunId
+pub fn RunReport::outcome(Self, NodeRef) -> Outcome?
+pub fn RunReport::view(Self) -> PlanView
 
 type Running[A]
 pub impl[A] Lift for Running[A]
@@ -163,6 +182,19 @@ pub impl Mode for Step
 pub impl PartResult for Step
 pub impl StageResult for Step
 pub impl Submit for Step
+
+#derive(Eq)
+pub(all) enum StepFailure {
+  ExitCode(Int32)
+  SystemCode(Int32)
+  ActionError
+}
+
+pub(all) enum StopCause {
+  StepFailed(NodeRef)
+  DeadlineExceeded(Occurrence)
+  Interrupted
+}
 
 pub(all) struct Text(String)
 pub impl Mode for Text

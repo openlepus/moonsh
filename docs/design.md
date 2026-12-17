@@ -105,9 +105,36 @@ for output in archives {
 
 Each distinct execution node appears once, even if isolated. Arrows go from each direct prerequisite to its dependent. Scopes, job limits and observed timing add no arrows. Use the [inspection walkthrough](../examples/inspection/README.md) to compare the tree and both graphs. Rendering is a separate operation.
 
-### Correlate observations
+## Run reports
 
-A plan view describes prerequisites, without execution outcomes. For [run reports](https://github.com/openlepus/moonsh/issues/21), the correlation key is a run and a node identity. A shared step has one outcome per run that applies to every occurrence. A refreshed step has a separate identity. Keep timeouts associated with their scope and distinguish an interrupted step from one skipped before admission. Steps omitted by the selector never enter the view.
+The application selects a plan and defines its own rules. Moonsh schedules the selected nodes. For example, the [workflow](../examples/build_workflow/main.mbt) reads Git paths and checks archive prerequisites in MoonBit. The scheduler has no knowledge of Git, build phases or artifacts.
+
+Pass a synchronous, non-raising function to `plan.run(on_report=...)` to observe a completed submission. Validation happens first. An invalid plan or job limit starts no work and produces no report. After the task group has joined all children and finished cleanup, Moonsh calls the function once before returning or propagating an error. The default execution path allocates no report.
+
+```moonbit
+fn show_results(report : @sh.RunReport) -> Unit {
+  for (node, outcome) in report.entries() {
+    println("\{node.label()}: \{outcome}")
+  }
+}
+
+async fn run_tasks(plan : @sh.Plan) -> Unit {
+  plan.run(jobs=2, on_report=show_results)
+}
+```
+
+The correlation key is `(report.id(), node.id())`. The report exposes the validated view used by the scheduler. Entries follow the order of first appearance in the plan, independently of task completion order. Each node has one outcome shared by all its occurrences. `report.outcome(node)` accepts a reference from an earlier inspection by construction identity. It returns `None` for an omitted node, even if a selected node has the same label.
+
+| Outcome | Meaning |
+| --- | --- |
+| `Succeeded` | The step completed successfully, even if a later step failed. |
+| `Failed(reason)` | The step failed with `ExitCode(code)`, `SystemCode(code)` or `ActionError`. |
+| `Cancelled` | The scheduler invoked the step and cancellation interrupted it. |
+| `Skipped` | The scheduler never invoked the selected step. Waiting for dependencies or a free slot does not count as starting. |
+
+`report.cause()` records the first reason admission stopped. `StepFailed(node)` identifies the failing node. In the report's view, `skipped.requires(node)` distinguishes a blocked dependent from unrelated work stopped by the same failure. `DeadlineExceeded(scope)` identifies the deadline occurrence, including its path and duration. A timeout can cancel running work while queued nodes stay skipped. `Interrupted` indicates external cancellation. Successful submissions return `None`.
+
+Reports contain public labels, graph metadata and outcomes. They do not retain executable closures, arguments, environment values, output or the original exception. Choose labels suitable for logs.
 
 ## Design references
 

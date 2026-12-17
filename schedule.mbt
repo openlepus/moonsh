@@ -25,15 +25,39 @@ pub impl Show for StageError with fn output(self, logger) {
 ///|
 /// Use one concurrency limit for all leaves, even in nested parallel groups.
 /// A pipeline or a MoonBit action occupies one slot.
-pub async fn Input::run(self : Plan, jobs~ : Int32 = 2) -> Unit {
+/// The optional callback runs once after cleanup, before returning or
+/// propagating the original error. Invalid plans never produce a report.
+///
+/// ```mbt check
+/// async test {
+///   let p = @sh.action("Check", _ => (), ())
+///   let reports : Array[@sh.RunReport] = []
+///   (p & p).run(on_report=report => reports.push(report))
+///   assert_eq(reports[0].entries().length(), 1)
+///   assert_true(reports[0].outcome(p.inspect().node(p)) is Some(Succeeded))
+/// }
+/// ```
+pub async fn Input::run(
+  self : Plan,
+  jobs~ : Int32 = 2,
+  on_report? : (RunReport) -> Unit,
+) -> Unit {
   guard jobs > 0 else { fail("jobs must be positive") }
   let plan = self.compile_plan()
+  let report = on_report.map(_ => RunReport::new(plan.view))
   let state = Schedule::{
     plan,
     slots: @semaphore.Semaphore(jobs),
     failed: false,
     signals: Map([]),
+    report,
   }
+  defer (if on_report is Some(deliver) && report is Some(result) {
+    if @async.is_being_cancelled() {
+      result.stop_once(Interrupted)
+    }
+    deliver(result)
+  })
   state.schedule(plan.view.tree)
 }
 
@@ -50,6 +74,7 @@ priv struct Completion {
 /// Close the shared gate on failure before a released slot can wake a peer.
 priv struct Schedule {
   plan : Compiled
+  report : RunReport?
   slots : @semaphore.Semaphore
   mut failed : Bool
   signals : Map[NodeId, Completion]
@@ -117,6 +142,11 @@ async fn Schedule::schedule(self : Schedule, p : Position) -> Unit {
           group.spawn_bg(no_wait=true) <| () => {
             @async.sleep(ms)
             self.failed = true
+            if self.report is Some(report) {
+              report.stop_once(
+                DeadlineExceeded({ view: self.plan.view, position: p, }),
+              )
+            }
             raise TimedOut(p.label, ms)
           }
           self.schedule(p.children[0])
@@ -129,17 +159,13 @@ async fn Schedule::schedule(self : Schedule, p : Position) -> Unit {
         for parent in view.vertices[index].parents {
           self.signal(view.vertices[parent].positions[0].id).wait()
         }
-        execute_stage(self, p.label, self.plan.work[index].invoke)
+        execute_stage(self, p.label, index)
       })
   }
 }
 
 ///|
-async fn execute_stage(
-  state : Schedule,
-  label : String,
-  f : async () -> Unit,
-) -> Unit {
+async fn execute_stage(state : Schedule, label : String, index : Int32) -> Unit {
   state.slots.acquire()
   let mut completed = false
   defer {
@@ -152,15 +178,38 @@ async fn execute_stage(
   if @async.is_being_cancelled() {
     @async.pause()
   }
-  f() catch {
-    @process.CommandFailed(code, ..) => raise Exited(label, code)
-    @os_error.OsError(_, raw_code~, ..) => raise SystemError(label, raw_code)
-    e =>
+  // Only admission counts as a start. Joining another occurrence, waiting
+  // for a prerequisite, and waiting for a slot leave the result Skipped.
+  // Cancellation can unwind directly past catch. An admitted step stays
+  // Cancelled unless it returns or raises a non-cancellation error.
+  if state.report is Some(report) {
+    report.results[index] = Cancelled
+  }
+  fn record_failure(failure : StepFailure) -> Unit {
+    if state.report is Some(report) && !@async.is_being_cancelled() {
+      report.fail_step(index, failure)
+    }
+  }
+  (state.plan.work[index].invoke)() catch {
+    @process.CommandFailed(code, ..) => {
+      record_failure(ExitCode(code))
+      raise Exited(label, code)
+    }
+    @os_error.OsError(_, raw_code~, ..) => {
+      record_failure(SystemCode(raw_code))
+      raise SystemError(label, raw_code)
+    }
+    e => {
+      record_failure(ActionError)
       if @async.is_being_cancelled() {
         raise e
       } else {
         raise ActionFailed(label, e)
       }
+    }
   }
   completed = true
+  if state.report is Some(report) && !@async.is_being_cancelled() {
+    report.results[index] = Succeeded
+  }
 }

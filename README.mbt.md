@@ -144,6 +144,9 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `@sh.context()`, `ctx["Build"] <+ "moon build"` | Construct a command or plan in a synchronous helper. |
 | `sh.at(dir)`, `sh.env(vars)`, `sh.accept([0, 1])` | Derive a working directory, environment or set of accepted exit codes. Only zero succeeds by default. |
 | `plan.within(ms)`, `plan.run(jobs=2)` | Set a timeout including queue time or execute a plan directly. Each submission has its own job limit, which defaults to two. |
+| `plan.run(on_report=show_results)` | Call `show_results(report : @sh.RunReport)` once after cleanup, including on failure. Execution errors still propagate. |
+| `report.entries()`, `report.outcome(node)` | Read one outcome per distinct node or look up a node from the preview. An unselected node has no entry. |
+| `report.id()`, `report.view()`, `report.cause()` | Identify the run, inspect its graph and locate a failure, expired deadline or external interruption. |
 | `plan.preview()`, `plan.inspect()` | Preview the task tree or inspect the validated graph before execution. |
 | `view.node(step)`, `view.find(label)` | Resolve one step by identity or find all distinct nodes with a public label. |
 | `node.predecessors()`, `node.requires(other)` | List direct prerequisites or test for a direct or transitive dependency. |
@@ -151,6 +154,8 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `@sh.capture(cmd, max_bytes=65536)`, `@sh.ok(cmd)` | Capture UTF-8 output or test the exit status. Exceeding the capture limit raises `OutputTooLarge`. Launch errors propagate. |
 
 For a [packaging rule](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan), label each packaging step `Source ZIP` and obtain `let view = plan.inspect()`. Require at least one match from `view.find("Source ZIP")`. Check `output.requires(view.node(tests))` for every match, including independent copies.
+
+The [run report](https://github.com/openlepus/moonsh/blob/main/docs/design.md#run-reports) distinguishes `Succeeded`, `Failed(reason)`, `Cancelled` (interrupted after starting) and `Skipped` (selected but never started). For example, a failed test can leave an earlier ZIP on disk. The archive step's outcome tells you whether it ran in this submission.
 
 ## More examples
 
