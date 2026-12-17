@@ -48,24 +48,35 @@ pub async fn Input::run(
   on_report? : (RunReport) -> Unit,
 ) -> Unit {
   guard jobs > 0 else { fail("jobs must be positive") }
-  let plan = self.compile_plan()
-  let report = if reporter is Some(_) || on_report is Some(_) {
+  let executor = Executor::{ jobs, reporter, shared: None, }
+  executor.run(self, on_progress?, on_report?)
+}
+
+///|
+async fn Executor::run(
+  self : Executor,
+  input : Plan,
+  on_progress? : (NodeRef, Progress) -> Unit,
+  on_report? : (RunReport) -> Unit,
+) -> Unit {
+  let plan = input.compile_plan()
+  let report = if self.reporter is Some(_) || on_report is Some(_) {
     Some(RunReport::new(plan.view))
   } else {
     None
   }
-  plan.execute(jobs, report, reporter?, on_progress?, on_report?)
+  plan.execute(self, report, on_progress?, on_report?)
 }
 
 ///|
 async fn Compiled::execute(
   plan : Compiled,
-  jobs : Int32,
+  executor : Executor,
   report : RunReport?,
-  reporter? : Reporter,
   on_progress? : (NodeRef, Progress) -> Unit,
   on_report? : (RunReport) -> Unit,
 ) -> Unit {
+  let { jobs, reporter, shared, } = executor
   let timed = report.map(report => {
     (RunInfo::{ report, jobs, opening: [], }, @bench.monotonic_clock_start())
   })
@@ -108,7 +119,8 @@ async fn Compiled::execute(
     plan,
     on_progress: progress,
     on_output: observer.on_output,
-    slots: @semaphore.Semaphore(jobs),
+    executor,
+    slots: shared.unwrap_or_else(() => @semaphore.Semaphore(jobs)),
     failed: false,
     signals: Map([]),
     report,
@@ -138,6 +150,7 @@ priv struct Completion {
 /// Close the shared gate on failure before a released slot can wake a peer.
 priv struct Schedule {
   plan : Compiled
+  executor : Executor
   on_progress : ((NodeRef, Progress) -> Unit)?
   on_output : (async (NodeRef, Output) -> Unit noraise)?
   report : RunReport?
@@ -243,13 +256,20 @@ async fn execute_stage(
   index : Int32,
   refresh_scope~ : Bool,
 ) -> Unit {
-  state.slots.acquire()
+  let work = state.plan.work[index]
+  // Waiting for children cannot hold the last slot they need to start.
+  let metered = !(work is Coordinate(_) && state.executor.shared is Some(_))
+  if metered {
+    state.slots.acquire()
+  }
   let mut completed = false
   defer {
     if !completed {
       state.failed = true
     }
-    state.slots.release()
+    if metered {
+      state.slots.release()
+    }
   }
   guard !state.failed else { return }
   if @async.is_being_cancelled() {
@@ -280,7 +300,7 @@ async fn execute_stage(
       Some(output => send({ view: state.plan.view, index, }, output))
     None => None
   }
-  (state.plan.work[index].invoke)(emit) catch {
+  work.invoke(state.executor, emit) catch {
     cause => {
       if @async.is_being_cancelled() {
         raise cause
@@ -309,4 +329,21 @@ async fn execute_stage(
   }
   completed = true
   outcome = Succeeded
+}
+
+///|
+async fn Work::invoke(
+  self : Work,
+  executor : Executor,
+  emit : (async (Output) -> Unit noraise)?,
+) -> Unit {
+  match self {
+    Command(_, cmd) =>
+      match emit {
+        Some(send) => run_streamed(cmd, send)
+        None => cmd.run() |> ignore
+      }
+    Action(work) => work()
+    Coordinate(body) => body(executor)
+  }
 }

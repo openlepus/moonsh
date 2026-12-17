@@ -8,31 +8,59 @@ struct Shell {
 ///|
 priv struct ScriptState {
   group : @async.TaskGroup
-  jobs : Int32
-  reporter : Reporter?
+  executor : Executor
   mut owners : Int32
   mut unfinished : Int32
+}
+
+///|
+/// Only admission and observer configuration span submissions. The task
+/// group belongs to the script and each run owns its graph and outcomes.
+priv struct Executor {
+  jobs : Int32
+  shared : @semaphore.Semaphore?
+  reporter : Reporter?
 }
 
 ///|
 pub suberror ScopeClosed
 
 ///|
-/// Give each submitted plan its own job budget. The group joins every task.
+/// By default each plan gets its own job budget. With shared=true all
+/// submissions and direct commands in this script share the same slots.
+/// Use sh.scope for a parent that submits and awaits children in this pool.
 /// The reporter observes plan submissions, including background plans.
 /// Direct commands and waits on existing handles do not open a new run.
 pub async fn script(
   body : async (Shell) -> Unit,
   ctx~ : Context = context(),
   jobs~ : Int32 = 2,
+  shared~ : Bool = false,
   reporter? : Reporter,
 ) -> Unit {
   guard jobs > 0 else { fail("jobs must be positive") }
+  let executor = Executor::{
+    jobs,
+    shared: if shared {
+      Some(@semaphore.Semaphore(jobs))
+    } else {
+      None
+    },
+    reporter,
+  }
+  executor.script(body, ctx)
+}
+
+///|
+async fn Executor::script(
+  self : Executor,
+  body : async (Shell) -> Unit,
+  ctx : Context,
+) -> Unit {
   @async.with_task_group(group => {
     let state = ScriptState::{
       group,
-      jobs,
-      reporter,
+      executor: self,
       owners: 1,
       unfinished: 0,
     }
@@ -43,6 +71,19 @@ pub async fn script(
     body(sh)
     sh.check_finished()
   })
+}
+
+///|
+/// Defer a nested script as one plan step. It inherits the command context
+/// at definition and the executor at submission. The body coordinates
+/// children without holding a shared slot and joins them before returning.
+pub fn Shell::scope(
+  self : Shell,
+  label : String,
+  body : async (Shell) -> Unit,
+) -> Plan {
+  let ctx = self.ctx
+  plan(Leaf(label, Coordinate(executor => executor.script(body, ctx))))
 }
 
 ///|
@@ -146,32 +187,49 @@ pub impl Mode for Step with fn dispatch(sh, piece) {
 ///|
 pub impl Mode for Run with fn dispatch(sh, piece) {
   let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
-  cmd.run() |> ignore
+  sh.state.executor.direct(() => cmd.run() |> ignore)
   Run
 }
 
 ///|
 pub impl Mode for Line with fn dispatch(sh, piece) {
-  Line(capture(PartResult::emit(sh.ctx, piece)).trim_end(chars="\n").to_owned())
+  let Text(raw) = Mode::dispatch(sh, piece)
+  Line(raw.trim_end(chars="\n").to_owned())
 }
 
 ///|
 pub impl Mode for Text with fn dispatch(sh, piece) {
-  Text(capture(PartResult::emit(sh.ctx, piece)))
+  let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
+  Text(sh.state.executor.direct(() => capture(cmd)))
 }
 
 ///|
 pub impl Mode for Spawn with fn dispatch(sh, piece) {
   let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
-  let task = sh.state.group.spawn(() => cmd.run() |> ignore)
+  let task = sh.state.group.spawn(() => {
+    sh.state.executor.direct(() => cmd.run() |> ignore)
+  })
   Spawn(started(task, _ => None))
 }
 
 ///|
 pub impl Mode for Job with fn dispatch(sh, piece) {
   let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
-  let task = sh.state.group.spawn(() => capture(cmd))
+  let task = sh.state.group.spawn(() => {
+    sh.state.executor.direct(() => capture(cmd))
+  })
   Job(started(task, text => Some(text)))
+}
+
+///|
+async fn[T] Executor::direct(self : Executor, work : async () -> T) -> T {
+  guard self.shared is Some(slots) else { return work() }
+  slots.acquire()
+  defer slots.release()
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
+  work()
 }
 
 ///|

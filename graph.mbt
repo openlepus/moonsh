@@ -18,9 +18,10 @@ priv struct Vertex {
 ///|
 /// The index into this table is also the index into PlanView.vertices.
 /// Dropping the table after inspection releases all private inputs.
-priv struct Work {
-  summary : String?
-  invoke : async ((async (Output) -> Unit noraise)?) -> Unit
+priv enum Work {
+  Command(String, @process.Cmd)
+  Action(async () -> Unit)
+  Coordinate(async (Executor) -> Unit)
 }
 
 ///|
@@ -93,21 +94,14 @@ async fn Builder::visit(
   }
   defer self.active.remove(id)
   match expr {
-    Command(label, summary, cmd) =>
-      self.leaf({ path, id, kind: Command, label, children: [], }, scopes, {
-        summary: Some(summary),
-        invoke: emit => {
-          match emit {
-            Some(send) => run_streamed(cmd, send)
-            None => cmd.run() |> ignore
-          }
-        },
-      })
-    Action(label, invoke) =>
-      self.leaf({ path, id, kind: Action, label, children: [], }, scopes, {
-        summary: None,
-        invoke: _ => invoke(),
-      })
+    Leaf(label, work) => {
+      let kind : OccurrenceKind = if work is Command(_, _) {
+        Command
+      } else {
+        Action
+      }
+      self.leaf({ path, id, kind, label, children: [], }, scopes, work)
+    }
     Deadline(ms, child) => {
       let (child, entries, exits) = self.visit(
         self.resolve(id, 0, child),
@@ -222,7 +216,7 @@ pub async fn Input::preview(self : Plan) -> String {
     match p.kind {
       Command => {
         lines.push(indent + p.label)
-        let summary = compiled.work[compiled.view.index[p.id]].summary.unwrap()
+        guard! compiled.work[compiled.view.index[p.id]] is Command(summary, _)
         for line in summary.split("\n") {
           lines.push(indent + "  $ " + line.to_owned())
         }

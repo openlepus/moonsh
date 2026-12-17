@@ -120,6 +120,8 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 | `@sh.context()`、`ctx["Build"] <+ "moon build"` | 在同步函数中构造命令或计划。 |
 | `sh.at(dir)`、`sh.env(vars)`、`sh.accept([0, 1])` | 为新命令设置工作目录、环境变量和允许的退出码。默认仅接受退出码 0。 |
 | `plan.within(ms)`、`plan.run(jobs=2)` | 设置包含排队时间的超时，或直接执行计划。每次提交独立限制并发数，默认为 2。 |
+| `@sh.script(workflow, jobs=2, shared=true)` | 多次提交的任务与直接执行的命令共享两个并发名额。一条管道占用一个名额。 |
+| `sh.scope(label, child => { ... })` | 在嵌套脚本中[提交并等待子任务](https://github.com/openlepus/moonsh/blob/main/examples/sharing/README.md#share-a-job-limit)，等待时不占用共享名额。适用于 `jobs=1` 等场景。 |
 | `@sh.script(workflow, reporter=@console.plain)` | 导入 [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md)，逐行输出进度、带任务标识的命令日志和含耗时的执行报告。 |
 | `plan.run(reporter=@console.tree)` | 在任务树中查看状态、耗时和最近的日志。需要完整日志时使用 Plain。CI 和重定向场景自动切换为 Plain。 |
 | `@jsonl.reporter(write_line, logs=true, on_error~)` | 向专用通道发送 [JSON Lines](https://github.com/openlepus/moonsh/blob/main/jsonl/README.md)。省略 `logs=true` 时仅发送生命周期事件。子进程输出可能包含敏感或不可信的文本。 |

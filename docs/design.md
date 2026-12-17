@@ -160,6 +160,16 @@ for output in archives {
 
 Each distinct execution node appears once, even if isolated. Arrows go from each direct prerequisite to its dependent. Scopes, job limits and observed timing add no arrows. Use the [inspection walkthrough](../examples/inspection/README.md) to compare the tree and both graphs. Rendering is a separate operation.
 
+## Job limits across submissions
+
+Each `plan.run(jobs=2)` and each default script submission owns its limit. Two concurrent submissions can therefore run four tasks. Set `@sh.script(workflow, jobs=2, shared=true)` to give all submissions through that receiver a single pool. Derived receivers such as `sh.at(dir)` use the same pool. Separate scripts and standalone calls such as `plan.run()` and `@sh.capture(cmd)` remain independent.
+
+Each ordinary function, command or process pipeline occupies one slot through cleanup, regardless of the number of OS processes. Direct `Run`, `Line`, `Text`, `Job` and `Spawn` commands participate. Constructing a command or plan, waiting on a handle, joining an existing occurrence and waiting for prerequisites use no shared slots. A queued task can time out before admission. Its result is `Skipped`. Each submission retains its own graph, run ID, failure state and report. An unhandled background failure still propagates through its owning script group.
+
+Use [`sh.scope(label, body)`](../examples/sharing/README.md#share-a-job-limit) when a step submits and waits for children. It captures the command context, then opens a nested script under the submitting executor. Its body coordinates work without a shared slot. Its child receiver shares the limit and reporter, and joins its own children on completion or cancellation. The outer graph sees one action. Plans submitted inside the body have separate graphs and reports. A scope and a handle wait can appear active alongside all workers, so `jobs` counts workers rather than visible rows.
+
+Ordinary `sh[fn]` and `@sh.task` functions hold their slots for their entire invocation. A function awaiting new work in the same saturated pool can deadlock. Express known dependencies with `+` and `&`, or make the parent a scope and use its child receiver for nested work.
+
 ## Run reports
 
 The application selects a plan and defines its own rules. Moonsh schedules the selected nodes. For example, the [workflow](../examples/build_workflow/main.mbt) reads Git paths and checks archive prerequisites in MoonBit. The scheduler has no knowledge of Git, build phases or artifacts.

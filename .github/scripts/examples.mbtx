@@ -191,6 +191,7 @@ async fn main {
     (dir, signature) in [
       ("examples/composition", "fn fork_join("),
       ("examples/sharing", "async fn count_starts("),
+      ("examples/sharing", "async fn compare_indexes("),
       ("examples/inspection", "fn connect("),
       ("examples/selection", "async fn workflow("),
       ("examples/selection", "async fn run_checked("),
