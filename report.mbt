@@ -6,6 +6,16 @@ struct RunId {
 }
 
 ///|
+pub impl Show for RunId with fn output(self, logger) {
+  logger.write_string("r\{self.token.serial}")
+}
+
+///|
+pub impl Show for NodeId with fn output(self, logger) {
+  logger.write_string("n\{self.serial}")
+}
+
+///|
 /// The public part of a failure. The original error still propagates to
 /// the caller of run, but is never retained in the report.
 #derive(Eq)

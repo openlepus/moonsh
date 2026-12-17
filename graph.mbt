@@ -20,7 +20,7 @@ priv struct Vertex {
 /// Dropping the table after inspection releases all private inputs.
 priv struct Work {
   summary : String?
-  invoke : async () -> Unit
+  invoke : async ((async (Output) -> Unit noraise)?) -> Unit
 }
 
 ///|
@@ -96,12 +96,17 @@ async fn Builder::visit(
     Command(label, summary, cmd) =>
       self.leaf({ path, id, kind: Command, label, children: [], }, scopes, {
         summary: Some(summary),
-        invoke: () => cmd.run() |> ignore,
+        invoke: emit => {
+          match emit {
+            Some(send) => run_streamed(cmd, send)
+            None => cmd.run() |> ignore
+          }
+        },
       })
     Action(label, invoke) =>
       self.leaf({ path, id, kind: Action, label, children: [], }, scopes, {
         summary: None,
-        invoke,
+        invoke: _ => invoke(),
       })
     Deadline(ms, child) => {
       let (child, entries, exits) = self.visit(

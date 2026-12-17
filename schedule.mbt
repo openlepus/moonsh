@@ -81,14 +81,17 @@ pub async fn Input::run(
   let state = Schedule::{
     plan,
     on_progress: progress,
+    on_output: observer.on_output,
     slots: @semaphore.Semaphore(jobs),
     failed: false,
     signals: Map([]),
     report,
   }
-  if observer.background is Some(refresh) {
+  if !observer.backgrounds.is_empty() {
     @async.with_task_group(group => {
-      group.spawn_bg(no_wait=true, () => refresh())
+      for refresh in observer.backgrounds {
+        group.spawn_bg(no_wait=true, () => refresh())
+      }
       state.schedule(plan.view.tree, refresh_scope=true)
     })
   } else {
@@ -110,6 +113,7 @@ priv struct Completion {
 priv struct Schedule {
   plan : Compiled
   on_progress : ((NodeRef, Progress) -> Unit)?
+  on_output : (async (NodeRef, Output) -> Unit noraise)?
   report : RunReport?
   slots : @semaphore.Semaphore
   mut failed : Bool
@@ -243,7 +247,12 @@ async fn execute_stage(
       notify({ view: state.plan.view, index, }, Finished(result))
     }
   }
-  (state.plan.work[index].invoke)() catch {
+  let emit : (async (Output) -> Unit noraise)? = match state.on_output {
+    Some(send) =>
+      Some(output => send({ view: state.plan.view, index, }, output))
+    None => None
+  }
+  (state.plan.work[index].invoke)(emit) catch {
     @process.CommandFailed(code, ..) => {
       outcome = Failed(ExitCode(code))
       raise Exited(label, code)
