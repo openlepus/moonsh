@@ -2,7 +2,9 @@
 
 [Moonsh guide](../../README.mbt.md)
 
-[The introductory script](checks.mbtx) runs `moon build` once. Tests and documentation can start together after the build succeeds. Save it as `tools/checks.mbtx` in a MoonBit project and run `moon run tools/checks.mbtx` at the project root. It imports Moonsh 0.3.0 from Mooncakes.
+[The introductory script](checks.mbtx) runs `moon build` once. Tests and documentation can start together after the build succeeds. Packaging waits for both. The final MoonBit function lists the files in `_build/publish/` and writes `_build/manifest.json`. Save the script as `tools/checks.mbtx` in a MoonBit module and run `moon run tools/checks.mbtx` at the project root. It imports Moonsh 0.3.0 from Mooncakes and only creates local artifacts.
+
+The script calls `write_manifest("_build")` when defining the plan. The returned closure reads and writes files only when its step runs. The [versioned manifest example](../build_workflow/README.md#generate-an-artifact-manifest) uses a separate output directory for each Git revision.
 
 [The program](main.mbt) treats commands and a named MoonBit function as interchangeable plans. A regular function can accept a variable number of branches and return a reusable plan.
 

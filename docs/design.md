@@ -24,7 +24,7 @@ The public label appears in previews, graphs, events, reports and errors. It doe
 
 ## Plan-time analysis
 
-A higher-order function can validate configuration and choose a closure before returning it. For example, the [guide](../README.mbt.md#example-build-pipeline) checks a revision and computes a destination while constructing the plan. The closure performs filesystem operations only during execution.
+A higher-order function can validate configuration and choose a closure before returning it. For example, the [versioned manifest](../examples/build_workflow/README.md#generate-an-artifact-manifest) checks a revision and computes a destination while constructing the plan. The closure performs filesystem operations only during execution.
 
 To make a decision visible in the dependency graph, select **plans** before composing them. In the [optional index test](../named_task_test.mbt), publication waits for statistics and, when selected, an index. Omitting the index removes its node entirely. This differs from a selected task that the scheduler skips after a failure.
 
@@ -165,7 +165,7 @@ The application selects a plan and defines its own rules. Moonsh schedules the s
 
 Each selected leaf has one outcome and an optional elapsed time in a given submission. An omitted task has no entry. A skipped task has an entry with no duration. Zero milliseconds is a valid measurement. Iteration uses the completed snapshot and never resolves the original plan again. Summing leaf durations double-counts overlapping work.
 
-Use `report[step]` to look up an original leaf. To read every selected task, iterate over `report.entries()` synchronously. Each pair contains a read-only `NodeRef` and the same `TaskResult` fields available through lookup. The progress event `Finished` still carries an `Outcome`.
+The [glossary example](../examples/selection/README.md) uses `report[step]` to look up an original leaf. To read every selected task, iterate over `report.entries()` synchronously. Each pair contains a read-only `NodeRef` and the same `TaskResult` fields available through lookup. The progress event `Finished` still carries an `Outcome`.
 
 ### Reporters
 

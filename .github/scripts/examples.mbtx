@@ -153,6 +153,33 @@ async fn check_agent() -> Unit {
 }
 
 ///|
+async fn check_selection() -> Unit {
+  let indexed = example("selection", "")
+  assert_true(indexed.contains("3 terms\n"))
+  assert_true(indexed.contains("dependency\nplan\ntask\n"))
+  assert_true(indexed.contains("Index selection = succeeded"))
+  assert_true(indexed.contains("Print index · succeeded ("))
+  let summary = example("selection", "--summary")
+  assert_true(summary.contains("Index selection = omitted"))
+  assert_true(summary.contains("Count terms · succeeded ("))
+  assert_false(summary.contains("Print index ·"))
+  let failure = @process.run(
+    "moon",
+    ["run", "--deny-warn", "examples/selection", "--", "--fail"],
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=_ => true,
+  )
+  assert_true(failure.exit_code != 0)
+  let output = failure.stdout_text()
+  assert_true(output.contains("Index selection = skipped"))
+  assert_true(output.contains("Check input · failed (exit 1)"))
+  assert_true(
+    output.has_suffix("Count terms · skipped\nPrint index · skipped\n"),
+  )
+}
+
+///|
 async fn main {
   let en = @fs.read_text("README.mbt.md")
   let zh = @fs.read_text("README.zh-CN.md")
@@ -183,6 +210,7 @@ async fn main {
   assert_eq(started[4].to_owned(), "Join")
   assert_eq(started.filter(s => s == "Shared").length(), 1)
   check_agent()
+  check_selection()
   let diagram = "```mermaid\n" +
     example("inspection", "mermaid").trim_end().to_owned()
   for
@@ -190,6 +218,8 @@ async fn main {
       ("examples/composition", "fn fork_join("),
       ("examples/sharing", "async fn count_starts("),
       ("examples/inspection", "fn connect("),
+      ("examples/selection", "async fn workflow("),
+      ("examples/selection", "async fn run_checked("),
       ("examples/agent_events", "async fn workflow("),
       ("examples/build_workflow", "fn select_plan("),
     ] {
@@ -212,7 +242,5 @@ async fn main {
     }
     guard matched else { fail("Update the guides in \{dir} from \{path}") }
   }
-  println(
-    "Verified \{root.length()} quick start blocks and English example guides",
-  )
+  println("Verified the quick start and English example guides")
 }
