@@ -26,6 +26,8 @@ pub(all) struct Output {
 struct RunInfo {
   report : RunReport
   jobs : Int32
+  // Finalizers for partially opened compositions, shared across nesting.
+  opening : Array[(RunReport) -> Unit]
 }
 
 ///|
@@ -92,4 +94,76 @@ pub fn listener(
     None => []
   }
   { on_progress, on_output, on_report, backgrounds, }
+}
+
+///|
+/// Observe a single submission in declaration order. Subscription state is
+/// per run. Output is piped only if at least one listener requests it.
+///
+/// ```mbt check
+/// async test {
+///   let seen = []
+///   let record : @sh.Reporter = _ => {
+///     @sh.listener(on_report=r => seen.push(r.id()))
+///   }
+///   let work = @sh.task("Check", () => ())
+///   work.run(reporter=@sh.reporters([record, record]))
+///   assert_eq(seen.length(), 2)
+///   assert_true(seen[0] == seen[1])
+/// }
+/// ```
+pub fn reporters(factories : ArrayView[Reporter]) -> Reporter {
+  let sources = factories.to_owned()
+  run => {
+    let start = run.opening.length()
+    let progress = []
+    let outputs = []
+    let backgrounds = []
+    for open in sources {
+      let observer = open(run)
+      if observer.on_progress is Some(send) {
+        progress.push(send)
+      }
+      if observer.on_output is Some(send) {
+        outputs.push(send)
+      }
+      if observer.on_report is Some(finish) {
+        run.opening.push(finish)
+      }
+      // A cancelled probe can still return a fallback listener. Finalize
+      // that listener with the opened prefix but do not open the next one.
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
+      backgrounds.append(observer.backgrounds)
+    }
+    // Once all factories return, this listener owns its callbacks. If a
+    // factory is cancelled, the scheduler still has the ordered prefix.
+    let finishers = run.opening[start:].to_owned()
+    run.opening.truncate(start)
+    run.opening.shrink_to_fit()
+    let on_output : (async (NodeRef, Output) -> Unit noraise)? = if outputs.is_empty() {
+      None
+    } else {
+      Some((node, output) => {
+        for send in outputs {
+          send(node, output)
+        }
+      })
+    }
+    Listener::{
+      on_progress: Some((node, event) => {
+        for send in progress {
+          send(node, event)
+        }
+      }),
+      on_output,
+      on_report: Some(report => {
+        for finish in finishers {
+          finish(report)
+        }
+      }),
+      backgrounds,
+    }
+  }
 }
