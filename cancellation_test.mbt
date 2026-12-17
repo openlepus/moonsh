@@ -49,3 +49,52 @@ async test "an error raised while handling cancellation keeps its original type"
   assert_true(reports is [report] && report.cause() is Some(Interrupted))
   assert_true(reports[0].entries() is [(_, Cancelled)])
 }
+
+///|
+async test "external cancellation preserves cleanup errors with live reporting" {
+  let reports = []
+  let refreshing = @semaphore.Semaphore(1, initial_value=0)
+  let running = @semaphore.Semaphore(1, initial_value=0)
+  let mut stopped = false
+  let reporter : @sh.Reporter = _ => {
+    @sh.listener(
+      background=() => {
+        defer {
+          stopped = true
+        }
+        refreshing.release()
+        @async.Cond().wait()
+      },
+      on_report=r => reports.push((stopped, r)),
+    )
+  }
+  let failed = try {
+    @async.with_task_group(group => {
+      let waiting = @sh.task("Read", () => {
+        if @async.handle_cancellation(() => {
+            refreshing.acquire()
+            running.release()
+            @async.Cond().wait()
+          })
+          is None {
+          raise CleanupFailed
+        }
+      })
+      group.spawn_bg(() => {
+        running.acquire()
+        group.return_immediately()
+      })
+      waiting.run(reporter~)
+    })
+    false
+  } catch {
+    CleanupFailed => true
+    e => raise e
+  }
+  assert_true(failed)
+  guard reports is [(true, report)] else {
+    fail("Expected cleanup before report")
+  }
+  assert_true(report.cause() is Some(Interrupted))
+  assert_true(report.entries() is [(_, Cancelled)])
+}

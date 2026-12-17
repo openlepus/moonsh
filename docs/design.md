@@ -127,6 +127,24 @@ Each distinct execution node appears once, even if isolated. Arrows go from each
 
 The application selects a plan and defines its own rules. Moonsh schedules the selected nodes. For example, the [workflow](../examples/build_workflow/main.mbt) reads Git paths and checks archive prerequisites in MoonBit. The scheduler has no knowledge of Git, build phases or artifacts.
 
+### Reporters
+
+Pass `reporter=@console.plain` or `reporter=@console.tree` to `@sh.script` for all submissions through its receiver, or to `plan.run` for a single submission. The [console package](../console/README.md) owns terminal detection and formatting. Without a reporter or callbacks, the scheduler emits no output and allocates no report. The application controls child process output.
+
+Each validated submission opens one listener, including a plan submitted with `Spawn`. A direct command, a preview, a `Step` binding or a wait on a handle opens none. Explicitly composing a handle into a plan with `Step` creates an observable wait node when that plan runs. Derived receivers inherit the script's reporter. Direct calls to `plan.run` use their own options.
+
+A custom `@sh.Reporter` is a non-raising async function from `@sh.RunInfo` to `@sh.Listener`. Allocate counters and buffers inside this function so overlapping submissions stay independent. Use `run.id()`, `run.view()` and `run.jobs()` for correlation and `@sh.listener(on_progress=..., on_report=...)` to subscribe. Setup can suspend for a terminal probe. Keep it short. A listener can supply a cooperative `background` activity for periodic updates. The scheduler stops and joins it before the final report. A reporter receives each notification before the corresponding callback supplied directly to `plan.run`.
+
+Cancellation is cooperative. A custom reporter receives its final report once its factory has returned a listener. Keep setup short and release any resources acquired before a suspended factory is cancelled. If the built-in terminal probe is cancelled, Tree switches to Plain to report the interruption.
+
+Parallel branches, deadlines and background refresh can put an action inside a nested task group. An action that requests cancellation of an enclosing group with `group.return_immediately()` should return immediately afterwards. The request can return to the action before cancellation reaches the nested group. Use `defer` for cleanup and raise a task error when a failure must block dependent work.
+
+### Task duration
+
+The scheduler starts a monotonic timer at admission, after dependency and slot waits, and freezes it after invocation cleanup, before notifying listeners of completion. `run.elapsed_ms(node)` reads the active or frozen value. `report.duration_ms(node)` returns the same final value in whole milliseconds. A fast task can take zero milliseconds. A skipped or absent node returns `None`. All occurrences of a shared node use one measurement per run. A refreshed node has its own timer.
+
+### Events and outcomes
+
 Progress and reporting are independent. A synchronous `on_progress(node, event)` callback observes `Started` after the scheduler acquires a slot and `Finished(outcome)` as the invocation leaves it. A shared node emits one pair per run. Waiting for the same node, waiting for a slot or skipping a step generates no event. Callbacks run inline, so keep them brief. Events follow actual execution order and may interleave.
 
 Pass a synchronous, non-raising function to `plan.run(on_report=...)` to observe a completed submission. Validation happens first. An invalid plan or job limit starts no work and produces no report. After the task group has joined all children and finished cleanup, Moonsh calls the function once before returning or propagating an error. The default execution path allocates no report.
@@ -161,7 +179,7 @@ The correlation key is `(report.id(), node.id())`. The report exposes the valida
 
 `report.cause()` records the first reason admission stopped. `StepFailed(node)` identifies the failing node. In the report's view, `skipped.requires(node)` distinguishes a blocked dependent from unrelated work stopped by the same failure. `DeadlineExceeded(scope)` identifies the deadline occurrence, including its path and duration. A timeout can cancel running work while queued nodes stay skipped. `Interrupted` indicates external cancellation. Successful submissions return `None`.
 
-Reports contain public labels, graph metadata and outcomes. They do not retain executable closures, arguments, environment values, output or the original exception. Choose labels suitable for logs.
+Reports contain public labels, graph metadata, outcomes and durations. They do not retain executable closures, arguments, environment values, output or the original exception. Choose labels suitable for logs.
 
 ## Design references
 

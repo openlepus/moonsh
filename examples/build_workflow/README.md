@@ -43,19 +43,19 @@ The final command is a separate [smoke check](sample/tools/verify_archive.mbtx) 
 
 ## Select output for a terminal or a script
 
-The [renderer](progress.mbt) belongs to this example. Moonsh itself only calls the observers you supply. An application can omit `on_progress` and consume the typed `RunReport` without producing terminal output.
+The example selects a [console reporter](../../console/README.md) at submission time. The same plan supports a static preview, a live tree, an append-only log or a final report alone.
 
 | Arguments after the mode | Output |
 | --- | --- |
 | None | A static tree with the deadline, sequential groups and parallel groups. |
 | `--run` | In an interactive terminal, one live tree becomes the final report. In CI and redirected output, each event gets a separate line. |
 | `--run --progress=plain` | Plain `[finished/selected] task · status` events and the report, even when an agent allocates a terminal. |
-| `--run --progress=tree` | Request the live tree even with `CI=true`. Redirected output and unsupported terminals still use plain lines. |
+| `--run --progress=tree` | Request the live tree. CI, redirection and unsupported terminals always use plain lines. |
 | `--run --no-progress` | Child process output and the report, with progress disabled. |
 | `--run --demo` | Same automatic display as `--run`, with deliberate delays in the example tasks to make scheduling visible. |
 | `--dot` | DOT source on stdout, without starting the selected tasks. |
 
-The live tree needs a terminal of at least 72 columns by 12 rows, a usable `TERM`, and the Linux `test` and `stty` utilities. The timer starts when a task acquires a slot and freezes when that task finishes. Elapsed time uses `MM:SS.mmm` and excludes queue time. A skipped task has no duration. With progress enabled, child output goes to a temporary log and is replayed on stderr if the run fails. All modes preserve a nonzero exit on failure.
+The live tree needs enough room for the selected plan, a usable `TERM`, and the Linux `test` and `stty` utilities. Try a 90-column, 24-row terminal for this example. Each timer starts when a task acquires a slot and freezes after cleanup. Elapsed time uses `MM:SS.mmm` and excludes queue time. A skipped task has no duration. With progress enabled, child output goes to a temporary log and is replayed on stderr if the run fails. All modes preserve a nonzero exit on failure.
 
 ```sh
 workflow package
@@ -145,17 +145,13 @@ This compares **one commit**. A pull request can include earlier source changes,
 
 ## Did this run produce the archive?
 
-In `package` mode the script inspects the plan before starting any work. It checks that every `Source archive` node depends on the selected `Unit tests` step. It then submits that same plan. In plain mode, the callbacks are wired as follows.
+In `package` mode the script verifies that every `Source archive` node depends on the selected `Unit tests` step. It then submits the same plan with the requested reporter. In plain mode the call is equivalent to the following.
 
 ```moonbit nocheck
-plan.run(
-  jobs=JOBS,
-  on_progress=show_progress(view.nodes().length()),
-  on_report=render_report,
-)
+plan.run(jobs=JOBS, reporter=@console.plain)
 ```
 
-The progress counter shows finished invocations over selected nodes. With two slots, two steps can show `[0/5]` while both are running. The callback observes task transitions directly. After cleanup the report lists one outcome per distinct node in plan order. If a failure stops work at `[4/5]`, the report accounts for the fifth step as `skipped`.
+The progress counter shows finished invocations over selected nodes. With two slots, two steps can show `[0/5]` while both are running. After cleanup the report lists one outcome per distinct node in plan order. If a failure stops work at `[4/5]`, the report accounts for the fifth step as `skipped`.
 
 Keep the ZIP from a successful run. In the temporary project, change one test expectation and repeat the same command.
 
@@ -165,14 +161,14 @@ sed -i 's/widget-0\.1\.0\.zip/widget-0.2.0.zip/' "$project/lib_test.mbt"
 moon run --deny-warn examples/build_workflow -- "$project" package --run --progress=plain
 ```
 
-The script exits unsuccessfully. The report includes the test process's exit code and identifies the step that stopped the run.
+The script exits unsuccessfully. The report includes the test process's exit code and identifies the step that stopped the run. Timings vary.
 
 ```text
 Run report
-  Formatting: succeeded
-  Build library: succeeded
-  Check guide link: succeeded
-  Unit tests: failed (exit 2)
+  Formatting: succeeded  00:00.045
+  Build library: succeeded  00:00.112
+  Check guide link: succeeded  00:00.001
+  Unit tests: failed (exit 2)  00:00.063
   Source archive: skipped
 Stopped by Unit tests
 ```

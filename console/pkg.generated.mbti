@@ -8,7 +8,11 @@ import {
 // Values
 pub async fn plain(@moonsh.RunInfo) -> @moonsh.Listener noraise
 
+pub fn preview(@moonsh.PlanView) -> String
+
 pub fn report_text(@moonsh.RunReport) -> String
+
+pub async fn tree(@moonsh.RunInfo) -> @moonsh.Listener noraise
 
 // Errors
 

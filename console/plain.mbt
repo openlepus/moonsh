@@ -1,11 +1,16 @@
 ///|
+/// A single stdout cursor can host only one live display. Concurrent
+/// submissions stay independent and switch to append-only lines until
+/// all writers have finished.
 priv struct Display {
   write : (String) -> Unit
+  mut active : Int32
+  mut live : Bool
 }
 
 ///|
 fn Display::new(write : (String) -> Unit) -> Display {
-  { write, }
+  { write, active: 0, live: false, }
 }
 
 ///|
@@ -19,6 +24,8 @@ pub let plain : @sh.Reporter = run => stdout.plain(run)
 
 ///|
 fn Display::plain(self : Display, run : @sh.RunInfo) -> @sh.Listener {
+  self.active += 1
+  self.live = false
   let total = run.view().nodes().length()
   let mut finished = 0
   @sh.listener(
@@ -28,7 +35,10 @@ fn Display::plain(self : Display, run : @sh.RunInfo) -> @sh.Listener {
       }
       (self.write)(progress_line(run, node, event, finished, total))
     },
-    on_report=report => (self.write)(report_text(report)),
+    on_report=report => {
+      self.active -= 1
+      (self.write)(report_text(report))
+    },
   )
 }
 

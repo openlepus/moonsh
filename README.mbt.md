@@ -206,6 +206,9 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `@sh.context()`, `ctx["Build"] <+ "moon build"` | Construct a command or plan in a synchronous helper. |
 | `sh.at(dir)`, `sh.env(vars)`, `sh.accept([0, 1])` | Derive a working directory, environment or set of accepted exit codes. Only zero succeeds by default. |
 | `plan.within(ms)`, `plan.run(jobs=2)` | Set a timeout including queue time or execute a plan directly. Each submission has its own job limit, which defaults to two. |
+| `@sh.script(workflow, reporter=@console.plain)` | Import [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md) for line-by-line progress and a timed report on each submitted plan. |
+| `plan.run(reporter=@console.tree)` | Follow concurrent tasks in a live tree. CI and redirected output use plain lines. Omit the reporter for silent scheduling. |
+| `report.duration_ms(node)` | Read elapsed milliseconds, excluding queue time. Skipped and unselected tasks have no duration. |
 | `plan.run(on_progress=show_progress)` | Receive `(node, Started)` and `(node, Finished(outcome))` as each distinct step runs. Skipped steps emit no events. |
 | `plan.run(on_report=show_results)` | Call `show_results(report : @sh.RunReport)` once after cleanup, including on failure. Execution errors still propagate. |
 | `report.entries()`, `report.outcome(node)` | Read one outcome per distinct node or look up a node from the preview. An unselected node has no entry. |
