@@ -2,7 +2,19 @@
 
 [Moonsh guide](../README.mbt.md)
 
-Moonsh treats commands and deferred functions as data. A plan can be passed to a function, composed with other plans and inspected before execution. Applications choose dependencies, resource lifetimes and error presentation. There are no built-in phases or artifact types.
+## Everything is a Plan
+
+Every unit of **schedulable work** has the same type, `Plan`. A command, a deferred MoonBit function and a group of tasks can occupy the same position in a composition. Sequence (`+`), parallel composition (`&`), `seq`, `par`, `within` and `refresh` all return a plan. A helper can accept and return plans without knowing how its inputs were built. Applications choose dependencies, resource lifetimes and error presentation.
+
+| Intent | Interface | Lifetime |
+| --- | --- | --- |
+| Define and combine work | `let Step(p) = sh <+ "moon test"`, `let Step(q) = sh[work]`, `p + q` | Reusable description. Composition starts no work. |
+| Inspect or submit it | `plan.render(Tree)`, `let @sh.Run = sh[plan]`, `plan.run()` | Inspection validates without running tasks. Each submission schedules its own work. |
+| Explain a submission | `RunReport` | One completed run. Repeated or overlapping runs have independent outcomes and timings. |
+
+The pattern on the left selects the operation. `Step` binds a plan. Direct command capture still yields text. A handle observes work that has already started. Turning a handle into a step schedules a wait, so even a refreshed wait observes the same job.
+
+Scripts can keep the original step variables from composition through inspection. For repeated queries, graph exports or custom reporters, a read-only `PlanView` exposes identities and positions in one validated snapshot. The [reporting interfaces](#run-reports) keep run-specific state separate from the reusable plan.
 
 ## Named functions
 
@@ -38,7 +50,21 @@ The parser supports a small command language. It does not evaluate arbitrary she
 
 ## Plan identity and inspection
 
-The [graph builder](../graph.mbt) resolves all occurrences and validates the complete plan before preview, inspection or execution. The [scheduler](../schedule.mbt) uses that graph to determine when each step is eligible.
+### Why a plan contains more than a dependency graph
+
+The [graph builder](../graph.mbt) resolves a plan before preview, inspection or execution. A well-formed expression can contain a dependency cycle, as in `(a + b) & (b + a)`. Validation must succeed before the [scheduler](../schedule.mbt) admits any task.
+
+| Representation | What it preserves |
+| --- | --- |
+| Expression tree | Ordered positions, nested groups and ownership of deadlines. A shared leaf may appear at several paths. |
+| Dependency graph | One vertex per distinct leaf, indexed by identity. Each vertex collects the direct prerequisites from all positions. After validation this graph is a DAG. |
+| Executable work | The command or function associated with each vertex. Inspection and report snapshots need only metadata. |
+
+For example, `(a + b).within(1000)` and `a.within(1000) + b.within(1000)` both have the edge `a → b`. The first gives both tasks one shared second. The second starts a separate deadline for each task. The scheduler needs both the scope tree and the precedence edges.
+
+Keep the dependency graph internal. A [MoonBit type alias](https://docs.moonbitlang.com/en/stable/language/fundamentals.html#type-alias) makes two names interchangeable. Aliasing `Plan` to the graph would erase the distinction between a composable description and a validated projection. The current [`Plan = Input[Node]`](../plan.mbt) alias serves a different purpose. It lets plans share the `sh[…]` input convention with bare functions and handles.
+
+Dependencies belong to the enclosing plan. In `a + b + c`, the direct predecessor of `c` is `b`, yet running `b` by itself would omit `a`. A list of predecessors describes adjacency. Extracting an executable subplan would also require transitive prerequisites, sharing, sequence barriers and enclosing deadlines.
 
 Each submission has its own job budget. Nested groups share it. A pipeline or MoonBit action occupies one slot. Waiting for a prerequisite or for an already running node uses no slot. A deadline starts on entry to its subtree and includes time waiting for a slot.
 
@@ -86,7 +112,17 @@ assert_false(guide.requires(view.node(compile)))
 assert_true(view.node(tests).requires(view.node(compile)))
 ```
 
-Compare this with `(compile & schema) + (tests & docs)`. That expression explicitly makes documentation wait for compilation. Both plans require the schema before tests. The graph belongs to the selected plan, so a dependency query needs that plan's view.
+Compare this with `(compile & schema) + (tests & docs)`. That expression explicitly makes documentation wait for compilation. Both plans require the schema before tests. Each answer depends on the selected composition.
+
+**Direct queries and snapshots.** The pending [direct query contract](https://github.com/openlepus/moonsh/issues/61) expresses the same checks using the original leaves. Each query validates the whole plan once. Use one inspection snapshot when several answers must describe the same resolution of a dynamic input. Independent inspections and later submissions can resolve the input again.
+
+| Direct query under design | Semantics |
+| --- | --- |
+| `plan.validate()` | Check cycles and scope ownership without starting tasks or opening a reporter. |
+| `plan.contains(step)` | Check selection by leaf identity. An omitted leaf returns false. |
+| `plan.requires(target, prerequisite)` | Test strict precedence, including transitive dependencies. A missing endpoint raises `MissingNode`. A selected leaf never requires itself in a valid plan. |
+
+Groups and deadline wrappers are valid receivers. Passing one as a leaf argument raises `CompositePlan`. The existing inspection API below also exposes groups and individual positions.
 
 | API | Contract |
 | --- | --- |
@@ -126,6 +162,10 @@ Each distinct execution node appears once, even if isolated. Arrows go from each
 ## Run reports
 
 The application selects a plan and defines its own rules. Moonsh schedules the selected nodes. For example, the [workflow](../examples/build_workflow/main.mbt) reads Git paths and checks archive prerequisites in MoonBit. The scheduler has no knowledge of Git, build phases or artifacts.
+
+Each selected leaf has one outcome and an optional elapsed time in a given submission. An omitted task has no entry. A skipped task has an entry with no duration. Zero milliseconds is a valid measurement. Iteration uses the completed snapshot and never resolves the original plan again. Summing leaf durations double-counts overlapping work.
+
+The [batch result contract](https://github.com/openlepus/moonsh/issues/62) calls for the same `TaskResult` record as [individual lookup](https://github.com/openlepus/moonsh/issues/53). This changes the second element of the `entries()` tuple. Until that change lands, the callback example below uses the existing `(NodeRef, Outcome)` pair.
 
 ### Reporters
 
