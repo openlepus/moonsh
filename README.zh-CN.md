@@ -51,7 +51,7 @@ async fn build(sh : @sh.Shell) -> Unit {
 
 执行前检查依赖，执行后用原来的任务变量查询结果。需要读取结果时，将 `Run` 换成 `let @sh.Report(report) = sh[plan]`。计划只执行一次，即使任务失败也能取得 `RunReport`。
 
-每次直接查询都会校验整个计划。需要在同一份快照上做多项检查时，使用 `let view = plan.inspect()`。后续提交执行时会重新解析计划。
+每次直接查询都会校验整个计划。需要多次查询时，先用 `let view = plan.inspect()` 生成一份快照，再调用 `view.contains(archive)` 和 `view.requires(archive, tests)`。后续提交执行时会重新解析计划。
 
 | 操作 | 语义 |
 | --- | --- |

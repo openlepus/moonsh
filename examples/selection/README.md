@@ -12,7 +12,7 @@ moon run --deny-warn examples/selection -- --summary
 moon run --deny-warn examples/selection -- --fail
 ```
 
-| Mode | `plan.contains(index)` | `report[index]` | Expected output |
+| Mode | `view.contains(index)` | `report[index]` | Expected output |
 | --- | --- | --- | --- |
 | Default | true | `Some` with `Succeeded` | The count and sorted terms, then `Index selection = succeeded`. |
 | `--summary` | false | `None` | Only the count, then `Index selection = omitted`. The report has two rows. |
@@ -47,9 +47,9 @@ async fn workflow(sh : @sh.Shell, args : Array[String]) -> Unit {
 
 ## Check dependencies and inspect results
 
-`validate()` checks the plan structure without starting the input check. The application adds its own rule that a selected index must depend on that check. Guard `requires(index, check)` with `contains(index)` because a missing endpoint raises `MissingNode`.
+`plan.inspect()` validates the selected plan once without starting tasks or opening a listener. The same snapshot answers both questions. Guard `requires(index, check)` with `contains(index)` because an omitted index has no node. A missing check raises `MissingNode`. An independent check fails the application rule below.
 
-Each query validates the whole plan independently. The explicit `validate()` here demonstrates a standalone preflight check. You can omit it when another query or submission already validates the plan.
+The `Report` submission resolves the plan again. Reuse the original steps so their identities match. A custom `Input` must return a stable descriptor to support identity queries.
 
 ```moonbit nocheck
 ///|
@@ -59,8 +59,8 @@ async fn run_checked(
   check : @sh.Plan,
   index : @sh.Plan,
 ) -> Unit {
-  plan.validate()
-  if plan.contains(index) && !plan.requires(index, check) {
+  let view = plan.inspect()
+  if view.contains(index) && !view.requires(index, check) {
     fail("The index requires an input check")
   }
 

@@ -51,7 +51,7 @@ To follow one run in the terminal and in an agent, pass `reporter=@sh.reporters(
 
 Use the same step variables before and after execution. `let @sh.Report(report) = sh[plan]` runs the plan once and returns a `RunReport` even when a task fails. Use it in place of `Run` when you need the results.
 
-Each direct query validates the whole plan. For several checks against one snapshot, use `let view = plan.inspect()`. A later submission resolves the plan again.
+Each direct query validates the whole plan. For several checks, use `let view = plan.inspect()` once, then call `view.contains(archive)` and `view.requires(archive, tests)` on that snapshot. A later submission resolves the plan again.
 
 | Operation | Meaning |
 | --- | --- |

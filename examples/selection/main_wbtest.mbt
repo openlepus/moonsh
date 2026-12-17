@@ -1,15 +1,23 @@
 ///|
 async test "an unguarded index is rejected before any step starts" {
   let mut started = 0
+  let mut opened = 0
   let check = @sh.task("Check input", () => started += 1)
   let index = @sh.task("Print index", () => started += 1)
-  let err = @test.expect_error_async(() => {
-    @sh.script(sh => run_checked(sh, check & index, check, index))
-  })
+  async fn rejected(plan : @sh.Plan) -> Error {
+    @test.expect_error_async(() => {
+      @sh.script(sh => run_checked(sh, plan, check, index), reporter=_ => {
+        opened += 1
+        @sh.listener()
+      })
+    })
+  }
+  let err = rejected(check & index)
   assert_true(
     err is Failure(msg) && msg.contains("The index requires an input check"),
   )
-  assert_eq(started, 0)
+  assert_true(rejected(index) is @sh.MissingNode("Check input"))
+  assert_eq((opened, started), (0, 0))
 }
 
 ///|

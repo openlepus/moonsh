@@ -29,8 +29,8 @@ async fn run_checked(
   check : @sh.Plan,
   index : @sh.Plan,
 ) -> Unit {
-  plan.validate()
-  if plan.contains(index) && !plan.requires(index, check) {
+  let view = plan.inspect()
+  if view.contains(index) && !view.requires(index, check) {
     fail("The index requires an input check")
   }
 
