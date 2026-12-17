@@ -20,7 +20,7 @@ fn stage(label : String) -> Plan {
 }
 
 ///|
-async fn main {
+async fn render(args : Array[String]) -> String {
   let input = stage("Input")
   let shared = stage("Shared")
   let left = stage("Left")
@@ -32,10 +32,15 @@ async fn main {
   assert_true(view.node(left).requires(view.node(input)))
   assert_false(view.node(right).requires(view.node(input)))
   assert_true(view.node(join).requires(view.node(shared)))
-  match @env.args() {
-    [_] | [_, "mermaid"] => println(view.to_mermaid())
-    [_, "dot"] => println(view.to_dot())
-    [_, "tree"] => println(plan.preview())
+  match args {
+    [_] | [_, "mermaid"] => view.to_mermaid()
+    [_, "dot"] => view.to_dot()
+    [_, "tree"] => plan.preview()
     _ => fail("Choose mermaid, dot or tree")
   }
+}
+
+///|
+async fn main {
+  println(render(@env.args()))
 }

@@ -1,4 +1,31 @@
 ///|
+test "only an explicit --run enables execution" {
+  let preview = ["build", "project", "ci"]
+  assert_eq(parse_args(preview), ("project", "ci", false))
+  assert_eq(parse_args([..preview, "--run"]), ("project", "ci", true))
+  for args in [["build"], [..preview, "--force"], [..preview, "--run", "--run"]] {
+    let error = @test.expect_error(() => parse_args(args))
+    assert_true(error is Failure(msg) && msg.contains("Usage:"))
+  }
+}
+
+///|
+async test "the guide check requires a link and nonempty content" {
+  let project = @fs.tmpdir(prefix="moonsh-guide")
+  defer @fs.remove(project, recursive=true)
+  @fs.mkdir(project + "/docs")
+  @fs.write_text(project + "/README.md", "# Project")
+  let missing = @test.expect_error_async(() => check_guide(project))
+  assert_true(missing is Failure(msg) && msg.contains("Missing guide link"))
+  @fs.write_text(project + "/README.md", "[Usage](docs/usage.md)")
+  @fs.write_text(project + "/docs/usage.md", "  \n")
+  let empty = @test.expect_error_async(() => check_guide(project))
+  assert_true(empty is Failure(msg) && msg.contains("Empty guide"))
+  @fs.write_text(project + "/docs/usage.md", "# Usage")
+  check_guide(project)
+}
+
+///|
 async test "the package plan shares two slots and tests only after all checks pass" {
   let mut active = 0
   let mut peak = 0
@@ -40,6 +67,11 @@ async test "the package plan shares two slots and tests only after all checks pa
 async test "only a nonempty allowlist match skips tests" {
   @sh.script(sh => {
     let steps = stages(sh, "unused")
+    let invalid = @test.expect_error(() => select_plan(steps, "unknown", []))
+    assert_true(
+      invalid is Failure(msg) &&
+      msg.contains("Choose quick, ci, changed or package"),
+    )
     let ci = select_plan(steps, "ci", []).preview()
     let guide = steps.guide.preview()
     for
