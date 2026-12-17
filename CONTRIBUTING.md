@@ -22,7 +22,7 @@ Moonsh follows the [MoonBit module layout](https://docs.moonbitlang.com/en/stabl
 | `docs/` | [DSL design, terminology and references](docs/design.md) in English only |
 | `.github/scripts/` | Standalone MoonBit scripts for CI and release automation |
 
-Keep the [English](README.mbt.md) and [Simplified Chinese](README.zh-CN.md) quick starts in sync. Link to the matching language in each example directory. Document the purpose, prerequisites, run command, steps and expected output alongside `main.mbt` in `README.md` and `README.zh-CN.md`.
+Keep the [English](README.mbt.md) and [Simplified Chinese](README.zh-CN.md) quick starts in sync. Link both guides to the same English walkthrough in each example directory. Document the purpose, prerequisites, run command, steps and expected output in `README.md` alongside `main.mbt`.
 
 Use `*_test.mbt` for public behavior and `*_wbtest.mbt` for package-private code.
 
@@ -41,7 +41,7 @@ moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published
 moon package --list
 ```
 
-Review the generated `.mbti` diff for public API changes. CI tests debug and release builds, runs the examples and checks the package. The README test block and `usage_test.mbt` run with the library tests. The examples script checks links from both root guides, compares code blocks across languages and verifies each walkthrough against its `main.mbt`. The examples and design notes stay out of the published package.
+Review the generated `.mbti` diff for public API changes. CI tests debug and release builds, runs the examples and checks the package. The README test block and `usage_test.mbt` run with the library tests. The examples script checks links from both root guides, compares root code blocks across languages and verifies each walkthrough against its `main.mbt`. The examples and design notes stay out of the published package.
 
 The [build workflow](examples/build_workflow/README.md) checks need Git, `cp` and `unzip`. They use a temporary project and the checkout's Moonsh code. The separate `--published` smoke check also resolves Moonsh 0.2.0 from Mooncakes to verify the generated archive. Its first run may require network access.
 

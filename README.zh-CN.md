@@ -91,8 +91,8 @@ Moonsh 直接启动程序，不支持 Shell 引号、重定向、通配符展开
 - 用 `sh.at(dir)`、`sh.env(vars)`、`sh.accept([0, 1])` 设置工作目录、环境变量和允许的退出码。默认只有退出码零表示成功。
 - 捕获输出的默认上限是 65,536 字节，可通过 `@sh.capture(cmd, max_bytes=1024)` 调整。用 `@sh.ok(cmd)` 判断退出状态时，程序启动错误仍会向上传播。
 
-## 示例
+## 示例（英文）
 
-- [按提交选择构建检查，通过测试后再打包源码](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.zh-CN.md)
+- [按提交选择构建检查，通过测试后再打包源码](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
 
 [设计与参考资料（英文）](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [贡献指南](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)

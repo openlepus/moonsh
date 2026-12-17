@@ -1,6 +1,6 @@
 # Which checks should run before packaging?
 
-English · [简体中文](README.zh-CN.md) · [Moonsh guide](../../README.mbt.md)
+[Moonsh guide](../../README.mbt.md)
 
 A [sample module](sample/) generates versioned archive names. A developer can check it quickly, let CI select work from the latest commit or create a local source ZIP after tests pass. All three use [one entry point](main.mbt) linked to the checkout's Moonsh package.
 
