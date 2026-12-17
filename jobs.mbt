@@ -93,6 +93,40 @@ pub impl Submit for Run with fn submit(sh, request) {
 }
 
 ///|
+/// Bind a completed submission and decide when to propagate its failure.
+/// Handles only wait for existing work and cannot submit a new report.
+///
+/// ```mbt check
+/// async test {
+///   @sh.script(sh => {
+///     let @sh.Step(check) = sh <+ "true"
+///     let @sh.Report(report) = sh[check]
+///     assert_true(report.succeeded())
+///     report.check()
+///   })
+/// }
+/// ```
+pub(all) struct Report(RunReport)
+
+///|
+pub impl Submit for Report with fn submit(sh, request) {
+  guard request is Ready(p) else {
+    fail("Report requires a new plan submission")
+  }
+  let plan = p.compile_plan()
+  let report = RunReport::new(plan.view)
+  plan.execute(sh.state.jobs, Some(report), reporter?=sh.state.reporter) catch {
+    error => if !report.failed() { raise error }
+  }
+  // The final action may have handled cancellation locally for cleanup.
+  // Only observers receive an interrupted report.
+  if @async.is_being_cancelled() {
+    @async.pause()
+  }
+  Report(report)
+}
+
+///|
 /// An action can use its receiver after the body returns. A plain child
 /// process cannot, so only submitted plans need to extend the lifetime.
 pub impl Submit for Spawn with fn submit(sh, request) {
