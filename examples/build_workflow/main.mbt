@@ -140,27 +140,25 @@ priv enum Display {
 
 ///|
 fn parse_args(args : Array[String]) -> (String, String, Execution) raise {
-  match args {
-    [_, project, mode] | [_, project, mode, "--no-progress"] =>
-      (project, mode, Preview)
-    [_, project, mode, "--dot"] => (project, mode, Dot)
-    [_, project, mode, "--run"] => (project, mode, Execute(Auto))
-    [_, project, mode, "--run", "--demo"]
-    | [_, project, mode, "--demo", "--run"] => (project, mode, Execute(Demo))
-    [_, project, mode, "--run", "--progress=plain"]
-    | [_, project, mode, "--progress=plain", "--run"] =>
-      (project, mode, Execute(Plain))
-    [_, project, mode, "--run", "--progress=tree"]
-    | [_, project, mode, "--progress=tree", "--run"] =>
-      (project, mode, Execute(Tree))
-    [_, project, mode, "--run", "--no-progress"]
-    | [_, project, mode, "--no-progress", "--run"] =>
-      (project, mode, Execute(Off))
-    _ =>
-      fail(
-        "Usage: moon run examples/build_workflow -- PROJECT MODE [--dot | --run [--progress=plain | --progress=tree | --no-progress | --demo]]",
+  let usage = "Usage: moon run examples/build_workflow -- PROJECT MODE [--dot | --run [--progress=plain | --progress=tree | --no-progress | --demo]]"
+  guard args is [_, project, mode, .. flags] else { fail(usage) }
+  let execution : Execution = match flags {
+    [] | ["--no-progress"] => Preview
+    ["--dot"] => Dot
+    ["--run"] => Execute(Auto)
+    ["--run", option] | [option, "--run"] =>
+      Execute(
+        match option {
+          "--demo" => Demo
+          "--progress=plain" => Plain
+          "--progress=tree" => Tree
+          "--no-progress" => Off
+          _ => fail(usage)
+        },
       )
+    _ => fail(usage)
   }
+  (project, mode, execution)
 }
 
 ///|

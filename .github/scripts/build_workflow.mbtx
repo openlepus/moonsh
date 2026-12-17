@@ -8,6 +8,9 @@ import {
 ----
 
 ///|
+const ARCHIVE = "demo-release_name-0.1.0.zip"
+
+///|
 /// Core accepts every normal exit code unless the caller restricts it.
 async fn checked(
   program : String,
@@ -123,29 +126,42 @@ fn check_plain(log : String, progress~ : Bool = true) -> Unit raise {
   assert_false(log.contains("Deadline 60000 ms"), msg=log)
   assert_eq(log.contains(" · running"), progress, msg=log)
   assert_eq(log.contains(" · succeeded"), progress, msg=log)
-  assert_eq(log.split("\n").count_if(line => line == "Run report"), 1, msg=log)
+  check_lines(log, line => line == "Run report")
+}
+
+///|
+fn check_lines(
+  log : StringView,
+  matches : (StringView) -> Bool,
+  count~ : Int32 = 1,
+) -> Unit raise {
+  assert_eq(log.split("\n").count_if(matches), count, msg=log.to_owned())
 }
 
 ///|
 /// A PTY transcript includes every redraw. Check the final frame for visible
 /// output and counts rather than treating redraws as new command messages.
-fn terminal_frames(log : String) -> (StringView, StringView) raise {
-  guard log.split_once("Run report") is Some((live, report)) else {
-    fail("Missing terminal report\n\{log}")
+fn terminal_frames(
+  log : String,
+) -> (StringView, StringView, StringView, StringView) raise {
+  guard log.split_once("Run report") is Some((live, report)) &&
+    report.split_once("Unit tests") is Some((_, tasks)) &&
+    tasks.split_once("Source archive") is Some((tests, archive)) else {
+    fail("Missing tests or archive in the terminal report\n\{log}")
   }
   assert_true(live.contains("A\r\u001b[K") && live.contains("├─"), msg=log)
   assert_true(live.contains("running") && live.contains("00:"))
   assert_false(log.contains("Plan\n") || log.contains("[Unit tests] "))
   assert_false(report.contains("Run report") || report.contains("running"))
-  (live, report)
+  (live, report, tests, archive)
 }
 
 ///|
 async fn check_terminal(project : String) -> Unit {
-  for flags in [["--run", "--demo"], ["--run", "--progress=tree"]] {
-    let log = workflow(project, "package", flags~, terminal=true)
-    let (live, report) = terminal_frames(log)
-    if flags.contains("--demo") {
+  for flag in ["--demo", "--progress=tree"] {
+    let log = workflow(project, "package", flags=["--run", flag], terminal=true)
+    let (live, report, tests, archive) = terminal_frames(log)
+    if flag == "--demo" {
       let frames = live.split("\u001b[?7h").to_array()
       assert_true(
         frames.any(frame => {
@@ -181,55 +197,29 @@ async fn check_terminal(project : String) -> Unit {
       )
       assert_false(report.contains("Verified "))
     }
-    guard report.split_once("Unit tests") is Some((_, tests)) &&
-      tests.split_once("Source archive") is Some((unit, archive)) &&
-      unit.split_once("\n") is Some((status, summary)) else {
+    guard tests.split_once("\n") is Some((status, summary)) else {
       fail("Missing test output summary\n\{report}")
     }
     assert_true(archive.contains("lines of output"))
     assert_true(status.contains("succeeded") && status.contains("00:"))
-    assert_eq(
-      summary
-      .split("\n")
-      .count_if(line => line.contains("⎿") && line.contains("of output")),
-      1,
-      msg=report.to_owned(),
-    )
+    check_lines(summary, line => {
+      line.contains("⎿") && line.contains("of output")
+    })
     assert_false(report.contains("passed: 1"))
-    assert_eq(
-      report.split("\n").count_if(line => line.contains("succeeded")),
-      5,
-    )
+    check_lines(report, line => line.contains("succeeded"), count=5)
   }
-  let plain = workflow(
-    project,
-    "ci",
-    flags=["--run", "--progress=plain"],
-    terminal=true,
-  )
-  check_plain(plain)
-  assert_true(plain.contains("[4/4] Unit tests · succeeded"))
-  assert_eq(
-    plain.split("\n").count_if(s => s.contains("passed: 1")),
-    1,
-    msg=plain,
-  )
-  for terminal in [false, true] {
-    let fallback = workflow(
-      project,
-      "ci",
-      flags=["--run", "--progress=tree"],
-      terminal~,
-      ci=terminal,
-    )
-    check_plain(fallback)
-    assert_eq(
-      fallback.split("\n").count_if(s => s.contains("passed: 1")),
-      1,
-      msg=fallback,
-    )
-    assert_true(fallback.contains("[4/4] Unit tests · succeeded  "))
-    assert_true(fallback.contains("  Unit tests: succeeded  "))
+  // Explicit Plain, redirected Tree and Tree on a CI terminal must agree.
+  for
+    (flag, terminal, ci) in [
+      ("--progress=plain", true, false),
+      ("--progress=tree", false, false),
+      ("--progress=tree", true, true),
+    ] {
+    let log = workflow(project, "ci", flags=["--run", flag], terminal~, ci~)
+    check_plain(log)
+    check_lines(log, line => line.contains("passed: 1"))
+    assert_true(log.contains("[4/4] Unit tests · succeeded  "))
+    assert_true(log.contains("  Unit tests: succeeded  "))
   }
 }
 
@@ -257,30 +247,35 @@ async fn check_selection(
 }
 
 ///|
-async fn check_history(project : String, root : String) -> Unit {
-  let unavailable = workflow(project, "changed", expected_error="git rev-parse")
+fn check_not_started(log : String) -> Unit raise {
   assert_false(
-    unavailable.contains(" · running") || unavailable.contains("Run report"),
+    log.contains(" · running") || log.contains("Run report"),
+    msg=log,
+  )
+}
+
+///|
+async fn check_history(project : String, root : String) -> Unit {
+  check_not_started(
+    workflow(project, "changed", expected_error="git rev-parse"),
   )
   git(project, ["init", "-q", "-b", "example"])
-  let no_head = workflow(project, "changed", expected_error="git diff-tree")
-  assert_false(
-    no_head.contains(" · running") || no_head.contains("Run report"),
+  check_not_started(
+    workflow(project, "changed", expected_error="git diff-tree"),
   )
+  let guide = project + "/docs/usage.md"
+  let readme = project + "/README.md"
+  let source = project + "/lib.mbt"
   check_selection(project, "Initial commit with code")
-  @fs.write_text(
-    project + "/docs/usage.md",
-    "\nUse the exact version.\n",
-    append=true,
-  )
+  @fs.write_text(guide, "\nUse the exact version.\n", append=true)
   check_selection(project, "Guide update", docs=true)
   let docs = workflow(project, "changed", flags=["--dot"])
   assert_true(docs.contains("Check guide link") && !docs.contains(" -> "))
   assert_false(docs.contains("n1 [") || docs.contains("Run report"))
-  @fs.write_text(project + "/lib.mbt", "// Keep the extension.\n", append=true)
+  @fs.write_text(source, "// Keep the extension.\n", append=true)
   check_selection(project, "Source update")
-  @fs.write_text(project + "/README.md", "\nSee the guide.\n", append=true)
-  @fs.write_text(project + "/lib.mbt", "// Keep the version.\n", append=true)
+  @fs.write_text(readme, "\nSee the guide.\n", append=true)
+  @fs.write_text(source, "// Keep the version.\n", append=true)
   check_selection(project, "Mixed update")
   check_selection(project, "Empty commit")
   @fs.write_text(project + "/release notes.md", "Release notes\n")
@@ -289,11 +284,23 @@ async fn check_history(project : String, root : String) -> Unit {
   commit(project, "Move the README out of the allowlist")
   git(project, ["mv", "release notes.md", "README.md"])
   check_selection(project, "Move a file into the documentation allowlist")
-  @fs.write_text(project + "/README.md", "\nRead the guide.\n", append=true)
+  @fs.write_text(readme, "\nRead the guide.\n", append=true)
   check_selection(project, "README update", docs=true)
   let shallow = root + "/shallow"
   git(root, ["clone", "-q", "--depth=1", "--no-local", project, shallow])
   assert_true(workflow(shallow, "changed").contains("Unit tests"))
+}
+
+///|
+async fn inject_failure(
+  path : String,
+  old : String,
+  replacement : String,
+) -> String {
+  let original = @fs.read_text(path)
+  assert_true(original.contains(old), msg="Expected \{old} in \{path}")
+  @fs.write_text(path, original.replace(old~, new=replacement))
+  original
 }
 
 ///|
@@ -305,8 +312,7 @@ async fn check_failures(project : String, archive : String) -> Unit {
       ("lib_test.mbt", "widget-0.1.0.zip", "widget-0.2.0.zip", "Unit tests"),
     ] {
     let path = project + "/" + file
-    let original = @fs.read_text(path)
-    @fs.write_text(path, original.replace(old~, new=replacement))
+    let original = inject_failure(path, old, replacement)
     let quiet = label == "Build library"
     let log = workflow(
       project,
@@ -328,17 +334,9 @@ async fn check_failures(project : String, archive : String) -> Unit {
         terminal=true,
         expected_error="Unit tests exited",
       )
-      let (_, report) = terminal_frames(terminal)
-      guard report.split_once("Unit tests") is Some((_, tests)) &&
-        tests.split_once("Source archive") is Some((details, successor)) else {
-        fail("Missing failed task or skipped archive\n\{report}")
-      }
+      let (_, _, details, successor) = terminal_frames(terminal)
       assert_true(details.contains("failed (exit "))
-      assert_eq(
-        details.split("\n").count_if(line => line.contains("failed: 1")),
-        1,
-        msg=report.to_owned(),
-      )
+      check_lines(details, line => line.contains("failed: 1"))
       assert_true(
         successor.contains("skipped") &&
         successor.contains("Stopped by Unit tests"),
@@ -369,8 +367,7 @@ async fn check_readme(root : String, project : String) -> Unit {
   }
   let ci = project + "/tools/ci"
   @fs.mkdir(ci)
-  let script = block("moonbit nocheck")
-  @fs.write_text(ci + "/main.mbt", script)
+  @fs.write_text(ci + "/main.mbt", block("moonbit nocheck"))
   @fs.write_text(ci + "/moon.pkg", block("text"))
   @fs.write_text(
     project + "/moon.mod",
@@ -391,42 +388,31 @@ async fn check_readme(root : String, project : String) -> Unit {
     .trim()
     .to_owned()
   let out = project + "/_build/\{rev}"
-  let filename = "demo-release_name-0.1.0.zip"
-  let archive = out + "/publish/" + filename
+  let archive = out + "/publish/" + ARCHIVE
   let manifest = out + "/manifest.json"
-  let test_file = project + "/lib_test.mbt"
-  let original = @fs.read_text(test_file)
-  @fs.write_text(
-    test_file,
-    original.replace(old="widget-0.1.0.zip", new="widget-0.2.0.zip"),
-  )
-  let rejected = @process.run(
+  let cli = @process.Cmd(
     "moon",
     ["run", "--deny-warn", "tools/ci"],
     cwd=project,
-    stdout=Collect,
-    stderr=DuplicateStdout,
     accepted_exit_code=_ => true,
   )
-  assert_true(rejected.exit_code != 0)
+  let file = project + "/lib_test.mbt"
+  let original = inject_failure(file, "widget-0.1.0.zip", "widget-0.2.0.zip")
+  let rejected = cli.run(stdout=Collect, stderr=DuplicateStdout)
+  let log = rejected.stdout_text()
   assert_true(
-    rejected.stdout_text().contains("Tests exited with status"),
-    msg=rejected.stdout_text(),
+    rejected.exit_code != 0 && log.contains("Tests exited with status"),
+    msg=log,
   )
   assert_false(@fs.exists(archive))
   assert_false(@fs.exists(manifest))
-  @fs.write_text(test_file, original)
-  let result = @process.run(
-    "moon",
-    ["run", "--deny-warn", "tools/ci"],
-    cwd=project,
-    stdout=Collect,
-    accepted_exit_code=code => code == 0,
-  )
+  @fs.write_text(file, original)
+  let result = cli.run(stdout=Collect)
   let graph = result.stdout_text()
+  assert_eq(result.exit_code, 0, msg=graph)
   assert_true(graph.contains(block("mermaid")), msg=graph)
   checked("unzip", ["-tq", archive])
-  let expected : Json = { "commit": Json(rev), "files": [Json(filename)] }
+  let expected : Json = { "commit": Json(rev), "files": [Json(ARCHIVE)] }
   assert_eq(@json.parse(@fs.read_text(manifest)), expected)
 }
 
@@ -440,16 +426,14 @@ async fn main {
   if @fs.exists(project + "/_build") {
     @fs.remove(project + "/_build", recursive=true)
   }
-  let archive = project + "/_build/publish/demo-release_name-0.1.0.zip"
+  let archive = project + "/_build/publish/" + ARCHIVE
   if @env.args() is [_, "--published"] {
     // Verify the published dependency without compiling the checkout's example.
     let script = @fs.read_text("examples/composition/checks.mbtx")
     @fs.write_text(project + "/tools/checks.mbtx", script)
     checked("moon", ["run", "--deny-warn", "tools/checks.mbtx"], cwd=project)
     let manifest = @fs.read_text(project + "/_build/manifest.json")
-    assert_eq(@json.parse(manifest), {
-      "files": ["demo-release_name-0.1.0.zip"],
-    })
+    assert_eq(@json.parse(manifest), { "files": [Json(ARCHIVE)] })
     checked("moon", [
       "run",
       "--deny-warn",
@@ -459,27 +443,11 @@ async fn main {
     ])
     return
   }
-  let preview = workflow(project, "package", flags=[])
-  assert_true(
-    preview.has_prefix("Plan") && preview.contains("Deadline 60000 ms"),
-    msg=preview,
-  )
-  for
-    label in [
-      "Parallel", "Sequence", "├─", "└─", "Formatting", "Build library",
-      "Check guide link", "Unit tests", "Source archive",
-    ] {
-    assert_true(preview.contains(label), msg=preview)
+  // The CLI cases check the exact renderings. Previews must leave no artifacts.
+  for flags in [[], ["--dot"]] {
+    check_not_started(workflow(project, "package", flags~))
+    assert_false(@fs.exists(project + "/_build"))
   }
-  assert_false(
-    preview.contains(" · running") || preview.contains("Run report"),
-  )
-  let dot = workflow(project, "package", flags=["--dot"])
-  assert_true(dot.has_prefix("digraph plan {"), msg=dot)
-  assert_true(dot.trim_end().has_suffix("}"), msg=dot)
-  assert_true(dot.contains("Source archive") && dot.contains("n3 -> n4"))
-  assert_false(dot.contains("Run report"))
-  assert_false(@fs.exists(project + "/_build"))
   check_history(project, root)
   check_terminal(project)
   let quiet = workflow(project, "ci", flags=["--run", "--no-progress"])
@@ -496,14 +464,13 @@ async fn main {
   )
   let success = workflow(project, "package")
   check_plain(success)
-  assert_eq(
-    success
-    .split("\n")
-    .count_if(line => line == "[4/5] Source archive · running"),
-    1,
+  check_lines(success, line => line == "[4/5] Source archive · running")
+  assert_true(success.contains("  Source archive: succeeded"), msg=success)
+  assert_true(
+    success.contains("[5/5] Source archive · succeeded"),
     msg=success,
   )
-  assert_true(success.contains("  Source archive: succeeded"), msg=success)
+  assert_false(success.contains("[Source archive] Verified "))
   let raw = workflow(project, "package", flags=["--run", "--no-progress"])
   check_plain(raw, progress=false)
   assert_true(raw.contains("Creating source archive"))
@@ -511,16 +478,10 @@ async fn main {
   check_plain(demo)
   assert_true(demo.contains("[Unit tests] Total tests: 1, passed: 1"))
   assert_true(demo.contains("[5/5] Source archive · succeeded"))
-  assert_eq(
-    demo
-    .split("\n")
-    .count_if(line => line.has_prefix("[Source archive] Verified ")),
-    6,
-  )
-  assert_false(success.contains("[Source archive] Verified "))
-  assert_true(
-    success.contains("[5/5] Source archive · succeeded"),
-    msg=success,
+  check_lines(
+    demo,
+    line => line.has_prefix("[Source archive] Verified "),
+    count=6,
   )
   checked("unzip", ["-tq", archive])
   check_failures(project, archive)

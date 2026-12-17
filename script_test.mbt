@@ -64,45 +64,36 @@ async fn rejected_block(sh : @sh.Shell) -> Unit {
 async test "Run waits in order and preserves the first failing exit code" {
   let dir = @fs.tmpdir(prefix="moonsh-block")
   defer @fs.remove(dir, recursive=true)
-  let status = try {
+  let err = @test.expect_error_async(() => {
     @sh.script(rejected_block, ctx=@sh.context().at(dir))
-    0
-  } catch {
-    @process.CommandFailed(code, ..) => code
-    err => raise err
-  }
-  assert_eq(status, 1)
+  })
+  assert_true(err is @process.CommandFailed(1, ..))
   assert_true(@fs.exists(dir + "/before"))
   assert_false(@fs.exists(dir + "/after"))
 }
 
 ///|
 async test "a discarded Job still propagates failure through the scope" {
-  let status = try {
+  let err = @test.expect_error_async(() => {
     @sh.script(sh => {
       let Job(_) = sh <+ "false"
     })
-    0
-  } catch {
-    @process.CommandFailed(code, ..) => code
-    err => raise err
-  }
-  assert_eq(status, 1)
+  })
+  assert_true(err is @process.CommandFailed(1, ..))
 }
 
 ///|
 async test "unfinished output on a derived receiver fails without starting a process" {
   let dir = @fs.tmpdir(prefix="moonsh-discard")
   defer @fs.remove(dir, recursive=true)
-  let rejected = try {
+  let err = @test.expect_error_async(() => {
     @sh.script(sh => {
       let _ : Unit = sh.at(dir) <+ "touch unexpected"
     })
-    false
-  } catch {
-    _ => true
-  }
-  assert_true(rejected)
+  })
+  assert_true(
+    err is Failure(msg) && msg.has_suffix("Unfinished script command"),
+  )
   assert_false(@fs.exists(dir + "/unexpected"))
 }
 
@@ -117,12 +108,8 @@ async test "a command can escape the callback while the script cannot schedule m
   })
   assert_eq(@sh.capture(command.unwrap()), "ok")
   let sh = receiver.unwrap()
-  let closed = try {
+  let err = @test.expect_error_async(() => {
     let Job(_) = sh <+ "true"
-    false
-  } catch {
-    @sh.ScopeClosed => true
-    e => raise e
-  }
-  assert_true(closed)
+  })
+  assert_true(err is @sh.ScopeClosed)
 }

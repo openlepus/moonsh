@@ -3,27 +3,29 @@ test "only an explicit --run enables execution" {
   let preview = ["build", "project", "ci"]
   assert_true(parse_args(preview) is ("project", "ci", Preview))
   assert_true(parse_args([..preview, "--dot"]) is (_, _, Dot))
-  assert_true(
-    parse_args([..preview, "--run", "--demo"]) is (_, _, Execute(Demo)),
-  )
   assert_true(parse_args([..preview, "--no-progress"]) is (_, _, Preview))
   assert_true(
     parse_args([..preview, "--run"]) is ("project", "ci", Execute(Auto)),
   )
-  for flags in [["--run", "--no-progress"], ["--no-progress", "--run"]] {
-    assert_true(parse_args([..preview, ..flags]) is (_, _, Execute(Off)))
+  for run_first in [true, false] {
+    fn with_run(option : String) -> Execution raise {
+      let flags = if run_first { ["--run", option] } else { [option, "--run"] }
+      let (_, _, execution) = parse_args([..preview, ..flags])
+      execution
+    }
+    assert_true(with_run("--demo") is Execute(Demo))
+    assert_true(with_run("--no-progress") is Execute(Off))
+    assert_true(with_run("--progress=plain") is Execute(Plain))
+    assert_true(with_run("--progress=tree") is Execute(Tree))
   }
-  assert_true(
-    parse_args([..preview, "--run", "--progress=plain"])
-    is (_, _, Execute(Plain)),
-  )
-  assert_true(
-    parse_args([..preview, "--progress=tree", "--run"]) is (_, _, Execute(Tree)),
-  )
   for
     args in [
       ["build"],
       [..preview, "--force"],
+      [..preview, "--help"],
+      ["build", "--run", "project", "ci"],
+      [..preview, "--run", "--"],
+      [..preview, "--run", "--progress", "plain"],
       [..preview, "--demo"],
       [..preview, "--run", "--run"],
       [..preview, "--dot", "--run"],
