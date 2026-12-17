@@ -20,7 +20,7 @@ Moonsh follows the [MoonBit module layout](https://docs.moonbitlang.com/en/stabl
 | `.` | Composable shell API, command templates, labelled stages and plan scheduler |
 | `cmd/verify_backup/` | Restore a documentation backup and verify each file against its original checksum |
 | `cmd/incident_report/` | Identify the route with the most HTTP 5xx responses and count affected clients |
-| `docs/` | [Design limits and references](docs/design.md) in English and Simplified Chinese |
+| `docs/` | [DSL design, terminology and references](docs/design.md) in English only |
 | `.github/scripts/` | Standalone MoonBit scripts for CI and release automation |
 
 Keep the [English](README.mbt.md) and [Simplified Chinese](README.zh-CN.md) quick starts in sync. Link to the matching language in each example directory. Document the purpose, prerequisites, run command, steps and expected output alongside `main.mbt` in `README.md` and `README.zh-CN.md`.

@@ -1,6 +1,6 @@
 # Moonsh DSL design
 
-English · [简体中文](design.zh-CN.md) · [Moonsh](../README.mbt.md)
+[Moonsh guide](../README.mbt.md)
 
 ## Template lifetime
 
@@ -20,13 +20,13 @@ These choices were checked with stable `moon 0.1.20261207`. Revisit them when a 
 
 The parser supports a small command language. It does not evaluate arbitrary shell source. Previews hide interpolations. Labels, literals and program output can still disclose data.
 
-## From plan inspection to dependency scheduling
+## Plan identity and inspection
 
 **Published behavior (v0.2.0).** The [scheduler](../schedule.mbt) traverses a [tree](../plan.mbt). Each occurrence can run. With a successful single step `p`, `p & p` runs twice. Each submission has its own job budget. Nested groups share it. A pipeline or MoonBit action occupies one slot. A deadline starts on entry to a subtree and includes time waiting for a slot.
 
-**Planned breaking change.** The [roadmap](https://github.com/openlepus/moonsh/issues/22) adopts sharing by default within a run and `refresh()` for independent work. These features and the inspection examples below are design proposals for [M1](https://github.com/openlepus/moonsh/issues/20). The published package has neither API. Inspection and execution must agree before the change ships.
+**Proposed contract.** [Sharing by default](https://github.com/openlepus/moonsh/issues/20) changes how many times a repeated step executes. Use `refresh()` for independent work. Inspection and execution must agree on the same graph. The examples below describe the proposed API and cannot run on v0.2.0.
 
-### M1a · Share dependencies within a run
+### Share dependencies within a run
 
 A **plan** describes work. A **run** submits a plan once. An **occurrence** is a position in the expression, with its enclosing groups and deadlines. A **node** is the schedulable work behind a leaf. A node can have many occurrences and can start at most once per run.
 
@@ -46,7 +46,7 @@ Each call to `refresh()` returns a lazy plan. Map each original node to one new 
 
 **Validate the complete graph.** Reject self-dependencies (`p + p`), cycles (`check + format + check`) and incompatible deadline or cancellation scopes before any step starts. Inspection and execution should identify the same problem using public labels and positions. Suggest `check.refresh()` for the second check. Give both references a common deadline with `(p & p).within(ms)`. Reject ambiguous ownership in `p.within(ms) & p` or use an independent copy for the second branch.
 
-### M1b · Inspect a selected plan
+### Inspect a selected plan
 
 The occurrence tree describes **containment**. The directed acyclic graph (DAG) describes **precedence** between execution nodes. Inspection exposes both in a single view.
 
@@ -95,20 +95,13 @@ for output in archives {
 - `(tests + archive) & archive.refresh()` is a valid graph that fails this project rule. The independent copy has no test prerequisite.
 - `tests + validate + archive` passes through a transitive prerequisite. Reversing the order or making the two steps parallel fails.
 
-**API review.** The current [Plan representation](../plan.mbt) wraps an async function. Allow `inspect()` in an async context. Check how to expose construction identity for `view.node(p)` without evaluating arbitrary user code before promising synchronous lookups. Keep callbacks, raw arguments, interpolated values and environment data out of the view. The names of inspection methods remain open.
+**Inspection boundary.** The current [Plan representation](../plan.mbt) wraps an async function. The examples assume an async context. A synchronous `view.node(p)` would need access to construction identity without evaluating arbitrary user code. Keep callbacks, raw arguments, interpolated values and environment data out of the view.
 
-### M2 · Report each node once
+### Correlate execution outcomes
 
 A [run report](https://github.com/openlepus/moonsh/issues/21) records one terminal outcome per selected node per run. Link it to every occurrence. Two submissions of `p & p` yield one outcome each. One submission of `p & p.refresh()` yields two. A failed shared prerequisite can block several consumers. A rejected graph starts no work.
 
 Distinguish running work interrupted by cancellation, queued work skipped before it started and branches omitted during selection. Omitted branches have no entry. Record timeouts at their scope, preserve completed outcomes and finalize the report after cleanup.
-
-### Execution roadmap
-
-- **M3 · Execution policy.** Share a concurrency budget across submissions by opt-in. Keep their execution states independent. Check nested waits with one slot.
-- **M4 · DAG scheduling.** Use available slots for ready nodes without inserting barriers between topological levels. With two slots and compilation still running, let documentation start as soon as the schema is ready in the first example. Preserve M1 dependencies and M2 outcomes.
-- **M5 · Resources and failures.** Evaluate [resource pools](https://ninja-build.org/manual.html#ref_pool), scoped cleanup and keep-going alongside default fail-fast behavior. For first success, `(a | b) + c` requires one successful alternative. Neither alone is mandatory. In `(a | b) & (b + c)`, a win by `a` must leave `b` available to `c`. Isolate candidate failures and await cleanup of unneeded work.
-- **M6 · Dynamic composition.** Distinguish choosing among known branches from generating new work from a typed result. Mark unresolved work in previews.
 
 ## Design references
 

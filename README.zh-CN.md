@@ -96,4 +96,4 @@ Moonsh 直接启动程序，不支持 Shell 引号、重定向、通配符展开
 - [验证文档备份能否完整恢复](https://github.com/openlepus/moonsh/blob/main/cmd/verify_backup/README.zh-CN.md)
 - [定位 HTTP 5xx 故障](https://github.com/openlepus/moonsh/blob/main/cmd/incident_report/README.zh-CN.md)
 
-[设计限制与参考资料](https://github.com/openlepus/moonsh/blob/main/docs/design.zh-CN.md) · [贡献指南](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)
+[设计与参考资料（英文）](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [贡献指南](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)
