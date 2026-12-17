@@ -20,6 +20,53 @@ These choices were checked with stable `moon 0.1.20261207`. Revisit them when a 
 
 The parser supports a small command language. It does not evaluate arbitrary shell source. The scheduler executes the supplied tree each time, with no implicit deduplication or build cache. Moonsh previews hide interpolations. They cannot hide data printed by a program or written into a literal or label.
 
+## From plan inspection to dependency scheduling
+
+The [roadmap](https://github.com/openlepus/moonsh/issues/22) separates the work a project describes from decisions about when to run it. The stages below are design proposals. API names and storage formats remain open.
+
+### Current behavior
+
+The [plan](../plan.mbt) is a tree. `a + b` waits for all of `a` to succeed before starting `b`. The branches of `a & b` may overlap. Each call to [`run`](../schedule.mbt) has its own job budget, shared by nested groups. One pipeline or MoonBit action occupies one slot. A deadline starts on entry to its subtree and includes time waiting for a slot. Separate submissions through the same [script](../script.mbt) have independent budgets.
+
+### M1 · Inspect structure and precedence
+
+[Plan inspection](https://github.com/openlepus/moonsh/issues/20) should answer two questions without executing a step or parsing the text preview.
+
+- **Containment** tells a reader where a step appears. Preserve ordered children, group boundaries, public labels and deadline scopes.
+- **Precedence** tells a test which steps must succeed before another can start. Expose dependency edges or equivalent queries. In `a + (b & c)`, both branches require `a`. Even with `jobs=1`, neither branch requires the other.
+
+Keep these identities separate in the read-only view.
+
+| Term | Meaning |
+| --- | --- |
+| Occurrence | One placement in the composition, with its surrounding scopes. |
+| Node | A schedulable unit of work. An occurrence of a leaf refers to a node. |
+| Run | One submission of the selected plan. |
+
+In `p & p`, a single-step plan has two occurrences and two nodes. A later explicit sharing operation could let two occurrences refer to one node. A label, command string or tree path cannot serve as the node's identity. Opaque identities should be stable across inspections of the same plan. No identity needs to survive reconstruction. Keep callbacks, raw arguments and environment values private.
+
+### A dependency that crosses groups
+
+Suppose A builds an application, B exports an API schema, C runs contract tests and D generates documentation.
+
+| Plan | Prerequisites of C | Prerequisites of D |
+| --- | --- | --- |
+| Current expression `(A & B) + (C & D)` | A and B | A and B |
+| Proposed explicit dependencies | A and B | B |
+
+In the second row, D becomes ready as soon as B succeeds, even while A is running. The first row contains an explicit barrier. A scheduler must preserve it. M1 should let a test prove the barrier exists today and leave room to represent the missing A → D edge in the second row. Constructing and executing a general directed acyclic graph (DAG) belongs to M4.
+
+### M2 · Report each node once
+
+A [run report](https://github.com/openlepus/moonsh/issues/21) associates one terminal outcome with each selected node in a run. Link it back to every occurrence. A running peer interrupted by failure is cancelled. A queued node that never started is skipped. A branch omitted during selection has no entry. Record a group timeout at its scope and preserve completed results. Finalize the report after cancellation cleanup.
+
+### Execution roadmap
+
+- **M3 · Execution policy.** Offer a shared concurrency budget across submissions while retaining per-run defaults. Check nested submissions and waits with a single slot to avoid deadlock.
+- **M4 · DAG scheduling.** Validate dependencies and cycles before starting work. Require explicit sharing and resolve deadline and cancellation ownership before sharing across scopes. Schedule ready nodes as prerequisites complete. A shared node runs at most once per run. Each new run starts fresh.
+- **M5 · Resources and failures.** Evaluate [resource pools](https://ninja-build.org/manual.html#ref_pool) under the overall job limit. Keep fail-fast as the default. A keep-going policy can continue independent work while skipping descendants of a failed node.
+- **M6 · Dynamic composition.** Distinguish choosing among known branches from generating new work from a typed result. Mark unresolved work in previews.
+
 ## Design references
 
 - [Bun Shell](https://bun.com/docs/runtime/shell) inspired the treatment of interpolated strings as argument data. Moonsh implements this with [MoonBit template writes](https://www.moonbitlang.com/updates/2026/06/08/moonbit-0-10-0-release).
