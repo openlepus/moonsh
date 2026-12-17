@@ -27,6 +27,7 @@ Moonsh follows the [MoonBit module layout](https://docs.moonbitlang.com/en/stabl
 | Path | Purpose |
 | --- | --- |
 | `.` | Composable shell API, command templates, labelled stages and plan scheduler |
+| `console/` | Optional console reporters, task tree previews and timed run summaries |
 | `examples/composition/` | Pass reusable plans to a function that forks and joins branches |
 | `examples/sharing/` | Compare execution counts for shared steps and independent copies |
 | `examples/inspection/` | Inspect a plan and export its graph as Mermaid or Graphviz DOT |

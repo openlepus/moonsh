@@ -166,5 +166,7 @@ async test "a failed guide check cancels compilation before reporting skipped ou
   assert_true(report.outcome(view.node(build)) is Some(Cancelled))
   assert_true(report.outcome(view.node(guide)) is Some(Failed(ActionError)))
   assert_true(report.outcome(view.node(archive)) is Some(Skipped))
-  assert_true(report_text(report).contains("Stopped by Check guide link"))
+  assert_true(
+    @console.report_text(report).contains("Stopped by Check guide link"),
+  )
 }

@@ -190,50 +190,6 @@ async fn check_package(view : @sh.PlanView, tests : Plan) -> Unit {
 }
 
 ///|
-/// Count completed invocations, including failures. A skipped step never
-/// starts, so only the final report accounts for it.
-fn show_progress(total : Int32) -> (@sh.NodeRef, @sh.Progress) -> Unit {
-  let mut finished = 0
-  (node, event) => {
-    let status = match event {
-      Started => "running"
-      Finished(outcome) => {
-        finished += 1
-        Show::to_string(outcome)
-      }
-    }
-    println("[\{finished}/\{total}] \{node.label()} · \{status}")
-  }
-}
-
-///|
-fn report_text(report : @sh.RunReport) -> String {
-  let lines = ["Run report"]
-  for (node, outcome) in report.entries() {
-    lines.push("  \{node.label()}: \{outcome}")
-  }
-  if stop_reason(report) is Some(reason) {
-    lines.push(reason)
-  }
-  lines.join("\n")
-}
-
-///|
-fn render_report(report : @sh.RunReport) -> Unit {
-  println(report_text(report))
-}
-
-///|
-fn stop_reason(report : @sh.RunReport) -> String? {
-  match report.cause() {
-    None => None
-    Some(StepFailed(step)) => Some("Stopped by \{step.label()}")
-    Some(DeadlineExceeded(_)) => Some("Deadline exceeded")
-    Some(Interrupted) => Some("Interrupted")
-  }
-}
-
-///|
 async fn build(sh : @sh.Shell) -> Unit {
   let (project, mode, execution) = parse_args(@env.args())
   workflow(sh, project, mode, execution)
@@ -262,21 +218,18 @@ async fn workflow(
   }
   match execution {
     Dot => @stdio.stdout.text.write(view.to_dot() + "\n")
-    Preview => println(tree(view.root(), mode, Preview).join("\n"))
-    Execute(Off) => plan.run(jobs=JOBS, on_report=render_report)
+    Preview => println(@console.preview(view))
+    Execute(Off) =>
+      plan.run(jobs=JOBS, on_report=report => {
+        println(@console.report_text(report))
+      })
     Execute(display) => {
       errdefer @async.protect_from_cancel(() => replay_log(log))
-      let prefer_tree = display is Tree ||
-        (display is (Auto | Demo) && @env.get_env_var("CI") != Some("true"))
-      if prefer_tree && interactive(sh) {
-        run_live(plan, view, mode)
-      } else {
-        plan.run(
-          jobs=JOBS,
-          on_progress=show_progress(view.nodes().length()),
-          on_report=render_report,
-        )
+      let reporter : @sh.Reporter = match display {
+        Plain => @console.plain
+        _ => @console.tree
       }
+      plan.run(jobs=JOBS, reporter~)
     }
   }
 }

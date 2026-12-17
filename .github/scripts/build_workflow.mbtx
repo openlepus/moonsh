@@ -35,7 +35,10 @@ async fn commit(project : String, message : String) -> Unit {
 ///|
 /// Give the example a real, fixed-size PTY even on a CI runner. script -c
 /// uses a shell, so pass all argument values through quoted variables.
-async fn in_terminal(args : Array[String]) -> @process.ProcessResult {
+async fn in_terminal(
+  args : Array[String],
+  ci~ : Bool,
+) -> @process.ProcessResult {
   let vars = { "SHELL": "/bin/sh", "TERM": "xterm-256color" }
   let words = []
   for i, arg in args {
@@ -43,7 +46,11 @@ async fn in_terminal(args : Array[String]) -> @process.ProcessResult {
     vars[key] = arg
     words.push("\"$\{key}\"")
   }
-  let command = "stty rows 24 cols 90 && exec env -u CI moon " + words.join(" ")
+  let env = if ci { "env CI=1" } else { "env -u CI" }
+  let command = "stty rows 24 cols 90 && exec " +
+    env +
+    " moon " +
+    words.join(" ")
   @process.run(
     "script",
     ["-q", "-e", "-c", command, "/dev/null"],
@@ -62,6 +69,7 @@ async fn workflow(
   mode : String,
   flags~ : Array[String] = ["--run"],
   terminal~ : Bool = false,
+  ci~ : Bool = false,
   expected_error? : String,
 ) -> String {
   let args = ["run", "--deny-warn"]
@@ -72,11 +80,17 @@ async fn workflow(
   args.append(["examples/build_workflow", "--", project, mode])
   args.append(flags)
   let result = if terminal {
-    in_terminal(args)
+    in_terminal(args, ci~)
   } else {
-    @process.run("moon", args, stdout=Collect, stderr=DuplicateStdout, accepted_exit_code=_ => {
-      true
-    })
+    // Exercise the stdout probe even if the parent process is running in CI.
+    @process.run(
+      "moon",
+      args,
+      extra_env={ "TERM": "xterm", "CI": "0" },
+      stdout=Collect,
+      stderr=DuplicateStdout,
+      accepted_exit_code=_ => true,
+    )
   }
   // Normalize PTY line endings before extracting coverage or checking output.
   let log = result.stdout_text().replace_all(old="\r\n", new="\n")
@@ -139,6 +153,18 @@ async fn check_terminal(project : String) -> Unit {
   check_plain(plain)
   assert_true(plain.contains("[4/4] Unit tests · succeeded"))
   assert_false(plain.contains("passed: 1"))
+  for terminal in [false, true] {
+    let fallback = workflow(
+      project,
+      "ci",
+      flags=["--run", "--progress=tree"],
+      terminal~,
+      ci=terminal,
+    )
+    check_plain(fallback)
+    assert_true(fallback.contains("[4/4] Unit tests · succeeded  "))
+    assert_true(fallback.contains("  Unit tests: succeeded  "))
+  }
 }
 
 ///|
