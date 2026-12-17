@@ -67,7 +67,16 @@ pub async fn Input::run(
     }
   })
   if reporter is Some(open_run) && report is Some(result) {
-    observer = open_run({ report: result, jobs, })
+    let opening = []
+    defer (if !opening.is_empty() {
+      result.stop_once(Interrupted)
+      for finish in opening {
+        finish(result)
+      }
+      opening.clear()
+      opening.shrink_to_fit()
+    })
+    observer = open_run({ report: result, jobs, opening, })
   }
   let progress = match (observer.on_progress, on_progress) {
     (Some(first), Some(second)) =>
