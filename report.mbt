@@ -141,6 +141,36 @@ pub fn RunReport::outcome(self : RunReport, node : NodeRef) -> Outcome? {
 }
 
 ///|
+/// Public result of one selected leaf. Skipped steps have no duration.
+#derive(Eq)
+pub(all) struct TaskResult {
+  outcome : Outcome
+  duration_ms : Int64?
+}
+
+///|
+/// Resolve a task by identity without invoking its work. An omitted task
+/// returns None. A sequence, parallel group or deadline raises CompositePlan.
+///
+/// ```mbt check
+/// async test {
+///   let validate = @sh.task("Validate", () => ())
+///   @sh.script(sh => {
+///     let @sh.Report(report) = sh[validate]
+///     assert_true(report[validate] is Some({ outcome: Succeeded, .. }))
+///     assert_true(report.lookup(validate.refresh()) is None)
+///   })
+/// }
+/// ```
+#alias("_[_]")
+pub async fn RunReport::lookup(self : RunReport, task : Plan) -> TaskResult? {
+  let (id, _) = task.resolve_leaf()
+  guard self.snapshot.index.get(id) is Some(index) else { return None }
+  let node = NodeRef::{ view: self.snapshot, index, }
+  Some({ outcome: self.results[index], duration_ms: self.duration_ms(node), })
+}
+
+///|
 fn RunReport::timer(self : RunReport, node : NodeRef) -> NodeTimer {
   match self.snapshot.index.get(node.id()) {
     Some(index) => self.timers[index]

@@ -195,6 +195,8 @@ pub fn RunReport::duration_ms(Self, NodeRef) -> Int64?
 pub fn RunReport::entries(Self) -> Array[(NodeRef, Outcome)]
 pub fn RunReport::failed(Self) -> Bool
 pub fn RunReport::id(Self) -> RunId
+#alias("_[_]")
+pub async fn RunReport::lookup(Self, Input[Node]) -> TaskResult?
 pub fn RunReport::outcome(Self, NodeRef) -> Outcome?
 pub fn RunReport::succeeded(Self) -> Bool
 pub fn RunReport::view(Self) -> PlanView
@@ -244,6 +246,12 @@ pub(all) enum StopCause {
   StepFailed(NodeRef)
   DeadlineExceeded(Occurrence)
   Interrupted
+}
+
+#derive(Eq)
+pub(all) struct TaskResult {
+  outcome : Outcome
+  duration_ms : Int64?
 }
 
 pub(all) struct Text(String)
