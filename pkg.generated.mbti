@@ -12,7 +12,7 @@ pub async fn capture(@process.Cmd, max_bytes? : Int32) -> String
 
 pub fn context() -> Context
 
-pub fn listener(on_progress? : (NodeRef, Progress) -> Unit, on_report? : (RunReport) -> Unit, background? : async () -> Unit noraise) -> Listener
+pub fn listener(on_progress? : (NodeRef, Progress) -> Unit, on_output? : async (NodeRef, Output) -> Unit noraise, on_report? : (RunReport) -> Unit, background? : async () -> Unit noraise) -> Listener
 
 pub async fn ok(@process.Cmd) -> Bool
 
@@ -98,6 +98,7 @@ pub impl Lift for Node
 
 #derive(Eq, Hash)
 type NodeId
+pub impl Show for NodeId
 
 type NodeRef
 pub fn NodeRef::id(Self) -> NodeId
@@ -129,6 +130,18 @@ pub(all) enum Outcome {
   Skipped
 }
 pub impl Show for Outcome
+
+pub(all) struct Output {
+  stream : OutputStream
+  text : String
+  newline : Bool
+}
+
+#derive(Eq)
+pub(all) enum OutputStream {
+  Stdout
+  Stderr
+}
 
 type Part
 
@@ -162,6 +175,7 @@ pub impl Submit for Run
 
 #derive(Eq, Hash)
 type RunId
+pub impl Show for RunId
 
 type RunInfo
 pub fn RunInfo::elapsed_ms(Self, NodeRef) -> Int64?

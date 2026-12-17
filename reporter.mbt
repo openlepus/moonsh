@@ -1,7 +1,24 @@
 ///|
 /// A reporter opens a fresh listener for each validated submission.
-/// Its callbacks observe public labels, outcomes and timing only.
+/// Observers may opt into command text. Trusted observers can also recover
+/// the original stage error by checking the completed report.
 pub type Reporter = async (RunInfo) -> Listener noraise
+
+///|
+#derive(Eq)
+pub(all) enum OutputStream {
+  Stdout
+  Stderr
+}
+
+///|
+/// A UTF-8 text fragment. Append LF only when `newline` is true. Very long
+/// lines may arrive in several fragments. Treat child text as untrusted.
+pub(all) struct Output {
+  stream : OutputStream
+  text : String
+  newline : Bool
+}
 
 ///|
 /// A read-only view of a running submission. The final report shares its
@@ -36,14 +53,18 @@ pub fn RunInfo::elapsed_ms(self : RunInfo, node : NodeRef) -> Int64? {
 ///|
 struct Listener {
   on_progress : ((NodeRef, Progress) -> Unit)?
+  on_output : (async (NodeRef, Output) -> Unit noraise)?
   on_report : ((RunReport) -> Unit)?
-  background : (async () -> Unit noraise)?
+  backgrounds : Array[async () -> Unit noraise]
 }
 
 ///|
 /// Listen to one submission. An optional background activity (for example,
 /// a display refresh loop) is cancelled and joined before the final report.
 /// It must cooperate with cancellation and must not block the scheduler.
+/// Subscribing to `on_output` routes inherited command streams through pipes.
+/// Different tasks and channels may call it concurrently. Awaiting a slow
+/// consumer applies backpressure. Explicit command redirections take priority.
 ///
 /// ```mbt check
 /// async test {
@@ -62,8 +83,13 @@ struct Listener {
 /// ```
 pub fn listener(
   on_progress? : (NodeRef, Progress) -> Unit,
+  on_output? : async (NodeRef, Output) -> Unit noraise,
   on_report? : (RunReport) -> Unit,
   background? : async () -> Unit noraise,
 ) -> Listener {
-  { on_progress, on_report, background, }
+  let backgrounds = match background {
+    Some(refresh) => [refresh]
+    None => []
+  }
+  { on_progress, on_output, on_report, backgrounds, }
 }
