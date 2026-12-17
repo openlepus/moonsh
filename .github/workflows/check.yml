@@ -34,6 +34,7 @@ jobs:
         with:
           version: ${{ matrix.sdk }}
       - run: moon version --all
+      - run: moon update
       - run: moon check --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --release --deny-warn
@@ -68,11 +69,10 @@ jobs:
       - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
         with:
           version: stable
+      - run: moon update
       - run: moon fmt --check . .github/scripts/*.mbtx examples/composition/*.mbtx examples/build_workflow/sample/tools/*.mbtx
       - name: Verify the introductory script and archive using published Moonsh
-        run: |
-          moon update
-          moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published
+        run: moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published
       - run: moon info && git diff --exit-code -- '*.mbti'
       - name: Measure line coverage
         run: |

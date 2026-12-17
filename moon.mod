@@ -15,3 +15,7 @@ preferred_target = "wasm"
 supported_targets = "+wasm+native+llvm"
 
 description = "Compose shell commands, MoonBit functions and reusable plans with typed arguments and structured concurrency."
+
+import {
+  "moonbit-community/displaytext@0.1.7",
+}

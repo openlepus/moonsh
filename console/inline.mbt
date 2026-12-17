@@ -5,14 +5,19 @@ const RUNNING_LINES = 3
 const FAILURE_LINES = 10
 
 ///|
-/// Bound the retained prefix even for a process that never writes an LF.
+/// Bound the visible prefix even on very wide terminals.
 const LOG_COLUMNS = 512
+
+///|
+/// A single grapheme can contain arbitrarily many zero-width marks.
+const LOG_UNITS = 1024
 
 ///|
 priv struct LogLine {
   stream : @sh.OutputStream
   mut text : String
   mut clipped : Bool
+  mut cached : (Int32, String)?
 }
 
 ///|
@@ -31,23 +36,19 @@ fn LogTail::new() -> LogTail {
 }
 
 ///|
-/// Use the same conservative width estimate as the task labels. Iterating
-/// scalar values keeps a surrogate pair intact at the cut.
 fn clip(text : String, width : Int32) -> String {
-  if columns(text) <= width {
+  @displaytext.DisplayText(text).truncate(width)
+}
+
+///|
+/// Reuse the visible prefix across clock ticks and redraw it on resize.
+fn LogLine::visible(self : LogLine, width : Int32) -> String {
+  if self.cached is Some((previous, text)) && previous == width {
     return text
   }
-  let out = StringBuilder()
-  let mut remaining = width - 2
-  for ch in text {
-    remaining -= if ch.is_ascii() { 1 } else { 2 }
-    if remaining < 0 {
-      break
-    }
-    out.write_char(ch)
-  }
-  out.write_char('…')
-  out.to_string()
+  let text = clip(self.text, width.min(LOG_COLUMNS))
+  self.cached = Some((width, text))
+  text
 }
 
 ///|
@@ -59,7 +60,12 @@ fn LogTail::append(self : LogTail, part : @sh.Output) -> Unit {
   let line = match pending {
     Some(line) => line
     None => {
-      let line = LogLine::{ stream: part.stream, text: "", clipped: false, }
+      let line = LogLine::{
+        stream: part.stream,
+        text: "",
+        clipped: false,
+        cached: None,
+      }
       if self.lines.length() == FAILURE_LINES {
         ignore(self.lines.remove(0))
       }
@@ -70,8 +76,18 @@ fn LogTail::append(self : LogTail, part : @sh.Output) -> Unit {
   }
   if !line.clipped {
     let full = line.text + safe_label(part.text)
-    line.text = clip(full, LOG_COLUMNS)
-    line.clipped = full != line.text
+    if full.length() > LOG_UNITS {
+      // Bound segmentation work even on large fragments. Keep enough
+      // context to snap the cut back to a complete display unit.
+      let prefix = String::from_iter(full.iter().take(LOG_UNITS))
+      let display = @displaytext.DisplayText(prefix)
+      let end = display.textual_position_at_char(offset=LOG_UNITS - 1)
+      line.text = display.view(display.start(), end).to_owned() + "…"
+      line.clipped = true
+    } else {
+      line.text = full
+    }
+    line.cached = None
   }
   let next = if part.newline { None } else { Some(line) }
   match part.stream {
@@ -155,7 +171,8 @@ fn LogTail::render(
     lines.push(lead + tint("90", summary))
     return
   }
-  let remaining = width - columns(indent) - 5
+  // Each connector occupies three cells. Leave the last column free.
+  let remaining = width - indent.length() - 4
   for i in 0..<height {
     let line = self.lines[self.lines.length() - height + i]
     let prefix = if i > 0 {
@@ -166,8 +183,8 @@ fn LogTail::render(
       lead
     }
     let body = match line.stream {
-      Stdout => clip(line.text, remaining)
-      Stderr => tint("33", "stderr ") + clip(line.text, remaining - 7)
+      Stdout => line.visible(remaining)
+      Stderr => tint("33", "stderr ") + line.visible(remaining - 7)
     }
     lines.push(prefix + body)
   }

@@ -48,6 +48,7 @@ Review the [compatibility policy](docs/design.md#compatibility) when changing pu
 
 ```sh
 moon version --all
+moon update
 moon info
 moon fmt . .github/scripts/*.mbtx examples/composition/*.mbtx examples/build_workflow/sample/tools/*.mbtx
 moon check --deny-warn
