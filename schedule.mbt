@@ -264,7 +264,6 @@ async fn execute_stage(
   // Leave other ready leaves in this run's own cancellation scope.
   state.slots.acquire()
   defer state.slots.release()
-  guard !state.failed else { return }
   state.executor.with_slot(() => {
     invoke_stage(state, label, index, refresh_scope~)
   })

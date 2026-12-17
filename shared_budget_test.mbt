@@ -180,3 +180,54 @@ async test "a child deadline cleans up without cancelling a sibling submission" 
     )
   })
 }
+
+///|
+async test "a cancelled caller returns its permit without starting a direct command" {
+  let dir = @fs.tmpdir(prefix="moonsh-cancel")
+  defer @fs.remove(dir, recursive=true)
+  @async.with_timeout(3000, () => {
+    @sh.script(
+      sh => {
+        @async.with_task_group(group => {
+          ignore(@async.handle_cancellation(() => group.return_immediately()))
+          let @sh.Run = sh.at(dir) <+ "touch cancelled"
+        })
+        assert_false(@fs.exists(dir + "/cancelled"))
+        let Line(value) = sh <+ "printf next"
+        assert_eq(value, "next")
+      },
+      jobs=1,
+      shared=true,
+    )
+  })
+}
+
+///|
+async test "a failing worker closes admission for its own shared pool waiters" {
+  let started = @semaphore.Semaphore(1, initial_value=0)
+  let release = @semaphore.Semaphore(1, initial_value=0)
+  let hold = @sh.task("Hold", () => {
+    started.release()
+    release.acquire()
+  })
+  @async.with_timeout(3000, () => {
+    @sh.script(
+      sh => {
+        let Spawn(peer) = sh[hold]
+        started.acquire()
+        let reject = @sh.task("Reject", () => {
+          @async.pause()
+          fail("invalid")
+        })
+        let @sh.Report(report) = sh[reject & reject.refresh()]
+        let outcomes = report.entries().map(e => e.1.outcome)
+        assert_true(outcomes.contains(Failed(ActionError)))
+        assert_true(outcomes.contains(Skipped))
+        release.release()
+        peer.wait()
+      },
+      jobs=2,
+      shared=true,
+    )
+  })
+}
