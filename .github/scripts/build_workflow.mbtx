@@ -75,6 +75,7 @@ async fn check_selection(
   assert_true(log.contains("Executing plan (jobs=2)"))
   assert_true(log.contains("  Check guide link: succeeded"), msg=log)
   if docs {
+    assert_true(log.contains("[1/1] Check guide link · succeeded"))
     assert_true(log.contains("Run report\n  Check guide link: succeeded"))
   } else {
     assert_true(log.contains("  Unit tests: succeeded"))
@@ -133,6 +134,7 @@ async fn check_failures(project : String, archive : String) -> Unit {
     let log = workflow(project, "package", expected_error="\{label} exited")
     assert_true(log.contains("  \{label}: failed (exit "), msg=log)
     assert_true(log.contains("  Source archive: skipped"), msg=log)
+    assert_false(log.contains("Source archive · running"), msg=log)
     assert_true(log.contains("Stopped by \{label}"), msg=log)
     assert_false(log.contains("Creating source archive"))
     assert_true(@fs.read_binary(archive) == previous)
@@ -274,6 +276,10 @@ async fn main {
     msg=success,
   )
   assert_true(success.contains("  Source archive: succeeded"), msg=success)
+  assert_true(
+    success.contains("[5/5] Source archive · succeeded"),
+    msg=success,
+  )
   @process.run("unzip", ["-tq", archive]) |> ignore
   check_failures(project, archive)
   check_readme(root, project)

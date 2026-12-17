@@ -108,6 +108,23 @@ async fn check_package(view : @sh.PlanView, tests : Plan) -> Unit {
 }
 
 ///|
+/// Count completed invocations, including failures. A skipped step never
+/// starts, so only the final report accounts for it.
+fn show_progress(total : Int32) -> (@sh.NodeRef, @sh.Progress) -> Unit {
+  let mut finished = 0
+  (node, event) => {
+    let status = match event {
+      Started => "running"
+      Finished(outcome) => {
+        finished += 1
+        Show::to_string(outcome)
+      }
+    }
+    println("[\{finished}/\{total}] \{node.label()} · \{status}")
+  }
+}
+
+///|
 fn report_text(report : @sh.RunReport) -> String {
   let lines = ["Run report"]
   for (node, outcome) in report.entries() {
@@ -137,7 +154,11 @@ async fn build(sh : @sh.Shell) -> Unit {
   @stdio.stdout.text.write("Plan\n" + plan.preview() + "\n")
   if run {
     @stdio.stdout.text.write("\nExecuting plan (jobs=\{JOBS})\n")
-    plan.run(jobs=JOBS, on_report=render_report)
+    plan.run(
+      jobs=JOBS,
+      on_progress=show_progress(view.nodes().length()),
+      on_report=render_report,
+    )
   }
 }
 

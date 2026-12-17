@@ -13,6 +13,10 @@
 
 [构建示例](#构建流水线示例) · [快速开始](#快速开始) · [模式匹配](#模式匹配) · [运算符与参数](#运算符与参数) · [执行控制](#执行控制)
 
+![同一计划执行两次。第一次成功生成 ZIP，第二次单元测试返回退出码 2，打包步骤被跳过。](assets/workflow.gif)
+
+[工作流示例](examples/build_workflow/README.md#did-this-run-produce-the-archive)以并发上限 2 执行两次相同的计划。第一次生成 ZIP，第二次单元测试失败，打包任务未启动。录屏将实时进度与执行计划、最终报告并排展示，并放慢了回放速度。
+
 ## 构建流水线示例
 
 测试和 API 文档生成共享同一个编译任务，测试还依赖格式检查。两个分支均成功后，`moon package` 生成源码 ZIP 包，随后由 MoonBit 闭包将 Git 提交哈希和产物文件列表写入 `manifest.json`。
@@ -144,6 +148,7 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 | `@sh.context()`、`ctx["Build"] <+ "moon build"` | 在同步函数中构造命令或计划。 |
 | `sh.at(dir)`、`sh.env(vars)`、`sh.accept([0, 1])` | 为新命令设置工作目录、环境变量和允许的退出码。默认仅接受退出码 0。 |
 | `plan.within(ms)`、`plan.run(jobs=2)` | 设置包含排队时间的超时，或直接执行计划。每次提交独立限制并发数，默认为 2。 |
+| `plan.run(on_progress=show_progress)` | 每个实际执行的节点在开始和结束时分别通知 `(node, Started)` 和 `(node, Finished(outcome))`。跳过的节点不产生事件。 |
 | `plan.run(on_report=show_results)` | 清理结束后调用一次 `show_results(report : @sh.RunReport)`。执行失败时也会交付报告，原有错误继续向上传播。 |
 | `report.entries()`、`report.outcome(node)` | 按执行节点列出结果，或按预览中的节点查询。未选入计划的任务没有记录。 |
 | `report.id()`、`report.view()`、`report.cause()` | 获取本次执行的标识和依赖图，定位失败节点、超时范围或外部中断。 |

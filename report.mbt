@@ -27,6 +27,15 @@ pub(all) enum Outcome {
 }
 
 ///|
+/// Live transitions for work the scheduler actually invokes. Skipped nodes
+/// appear only in the completed report.
+#derive(Eq)
+pub(all) enum Progress {
+  Started
+  Finished(Outcome)
+}
+
+///|
 pub impl Show for Outcome with fn output(self, logger) {
   match self {
     Succeeded => logger.write_string("succeeded")
@@ -109,11 +118,13 @@ fn RunReport::stop_once(self : RunReport, cause : StopCause) -> Unit {
 }
 
 ///|
-fn RunReport::fail_step(
+fn RunReport::record(
   self : RunReport,
   index : Int32,
-  failure : StepFailure,
+  outcome : Outcome,
 ) -> Unit {
-  self.results[index] = Failed(failure)
-  self.stop_once(StepFailed({ view: self.snapshot, index, }))
+  self.results[index] = outcome
+  if outcome is Failed(_) {
+    self.stop_once(StepFailed({ view: self.snapshot, index, }))
+  }
 }

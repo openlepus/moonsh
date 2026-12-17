@@ -109,9 +109,18 @@ Each distinct execution node appears once, even if isolated. Arrows go from each
 
 The application selects a plan and defines its own rules. Moonsh schedules the selected nodes. For example, the [workflow](../examples/build_workflow/main.mbt) reads Git paths and checks archive prerequisites in MoonBit. The scheduler has no knowledge of Git, build phases or artifacts.
 
+Progress and reporting are independent. A synchronous `on_progress(node, event)` callback observes `Started` after the scheduler acquires a slot and `Finished(outcome)` as the invocation leaves it. A shared node emits one pair per run. Waiting for the same node, waiting for a slot or skipping a step generates no event. Callbacks run inline, so keep them brief. Events follow actual execution order and may interleave.
+
 Pass a synchronous, non-raising function to `plan.run(on_report=...)` to observe a completed submission. Validation happens first. An invalid plan or job limit starts no work and produces no report. After the task group has joined all children and finished cleanup, Moonsh calls the function once before returning or propagating an error. The default execution path allocates no report.
 
 ```moonbit
+fn show_progress(node : @sh.NodeRef, event : @sh.Progress) -> Unit {
+  match event {
+    Started => println("\{node.label()} started")
+    Finished(result) => println("\{node.label()} \{result}")
+  }
+}
+
 fn show_results(report : @sh.RunReport) -> Unit {
   for (node, outcome) in report.entries() {
     println("\{node.label()}: \{outcome}")
@@ -119,7 +128,7 @@ fn show_results(report : @sh.RunReport) -> Unit {
 }
 
 async fn run_tasks(plan : @sh.Plan) -> Unit {
-  plan.run(jobs=2, on_report=show_results)
+  plan.run(jobs=2, on_progress=show_progress, on_report=show_results)
 }
 ```
 

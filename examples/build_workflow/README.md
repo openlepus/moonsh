@@ -94,7 +94,17 @@ This compares **one commit**. A pull request can include earlier source changes,
 
 ## Did this run produce the archive?
 
-In `package` mode the script inspects the plan before starting any work. It checks that every `Source archive` node depends on the selected `Unit tests` step. Then `plan.run(jobs=JOBS, on_report=render_report)` submits that same plan. The callback receives one outcome per distinct node after cleanup, in order of first appearance. It reads the typed report directly.
+In `package` mode the script inspects the plan before starting any work. It checks that every `Source archive` node depends on the selected `Unit tests` step. It then submits that same plan.
+
+```moonbit nocheck
+plan.run(
+  jobs=JOBS,
+  on_progress=show_progress(view.nodes().length()),
+  on_report=render_report,
+)
+```
+
+The progress counter shows finished invocations over selected nodes. With two slots, two steps can show `[0/5]` while both are running. The callback observes task transitions directly. After cleanup the report lists one outcome per distinct node in plan order. If a failure stops work at `[4/5]`, the report accounts for the fifth step as `skipped`.
 
 Keep the ZIP from a successful run. In the temporary project, change one test expectation and repeat the same command.
 

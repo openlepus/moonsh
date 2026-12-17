@@ -89,11 +89,16 @@ async test "parallel failure reports actual admission and waits for cancellation
   let prepare = @sh.action("Prepare", _ => (), ())
   let plan = (prepare + @sh.par(workers)).within(3000)
   let reports = []
+  let changes = []
   let err = @test.expect_error_async(() => {
-    plan.run(jobs=2, on_report=r => {
-      events.push("report")
-      reports.push(r)
-    })
+    plan.run(
+      jobs=2,
+      on_progress=(node, event) => changes.push((node.id(), event)),
+      on_report=r => {
+        events.push("report")
+        reports.push(r)
+      },
+    )
   })
   assert_true(err is @sh.ActionFailed("Worker", Failure("private detail")))
   assert_eq(events, ["cleanup", "report"])
@@ -102,6 +107,13 @@ async test "parallel failure reports actual admission and waits for cancellation
   }
   let view = plan.inspect()
   assert_true(report.outcome(view.node(prepare)) is Some(Succeeded))
+  for (node, outcome) in report.entries() {
+    let history = changes.filter(e => e.0 == node.id()).map(e => e.1)
+    match outcome {
+      Skipped => assert_true(history.is_empty())
+      _ => assert_true(history == [Started, Finished(outcome)])
+    }
+  }
   for i, worker in workers {
     let result = report.outcome(view.node(worker)).unwrap()
     if i == first {
@@ -177,10 +189,31 @@ async test "invalid plans have no report" {
   let reports = []
   for invalid in [p + p, p & p.within(1000)] {
     let err = @test.expect_error_async(() => {
-      invalid.run(on_report=r => reports.push(r))
+      invalid.run(on_progress=(_, _) => starts += 1, on_report=r => {
+        reports.push(r)
+      })
     })
     assert_true(err is (@sh.Cycle(_) | @sh.ScopeConflict(_)))
   }
   assert_eq(starts, 0)
   assert_true(reports.is_empty())
+}
+
+///|
+async test "progress brackets each actual invocation even without a report" {
+  let events = []
+  let p = @sh.action("Prepare", _ => events.push("invoked"), ())
+  let id = p.inspect().node(p).id()
+  let observed = []
+  (p & p).run(on_progress=(node, progress) => {
+    observed.push(node.id())
+    events.push(
+      match progress {
+        Started => "started"
+        Finished(result) => Show::to_string(result)
+      },
+    )
+  })
+  assert_eq(events, ["started", "invoked", "succeeded"])
+  assert_true(observed == [id, id])
 }

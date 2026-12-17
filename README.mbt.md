@@ -13,6 +13,10 @@ English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.z
 
 [Build example](#example-build-pipeline) · [Quick start](#quick-start) · [Pattern matching](#pattern-matching) · [Operators and arguments](#operators-and-arguments) · [Execution controls](#execution-controls)
 
+![Two runs of the same plan. The first creates a ZIP. In the second, tests fail with exit code 2 and packaging is skipped.](assets/workflow.gif)
+
+The [workflow example](examples/build_workflow/README.md#did-this-run-produce-the-archive) runs the same plan twice with two job slots. The first run produces a ZIP. In the second, unit tests fail and the archive step never starts. The recording pairs live progress with the plan and final report, slowed for readability.
+
 ## Example build pipeline
 
 Tests and API documentation share one build step. Tests also require a successful formatting check. Once both branches succeed, `moon package` creates the source ZIP. A MoonBit closure then records the Git commit hash and artifact filenames in `manifest.json`.
@@ -144,6 +148,7 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `@sh.context()`, `ctx["Build"] <+ "moon build"` | Construct a command or plan in a synchronous helper. |
 | `sh.at(dir)`, `sh.env(vars)`, `sh.accept([0, 1])` | Derive a working directory, environment or set of accepted exit codes. Only zero succeeds by default. |
 | `plan.within(ms)`, `plan.run(jobs=2)` | Set a timeout including queue time or execute a plan directly. Each submission has its own job limit, which defaults to two. |
+| `plan.run(on_progress=show_progress)` | Receive `(node, Started)` and `(node, Finished(outcome))` as each distinct step runs. Skipped steps emit no events. |
 | `plan.run(on_report=show_results)` | Call `show_results(report : @sh.RunReport)` once after cleanup, including on failure. Execution errors still propagate. |
 | `report.entries()`, `report.outcome(node)` | Read one outcome per distinct node or look up a node from the preview. An unselected node has no entry. |
 | `report.id()`, `report.view()`, `report.cause()` | Identify the run, inspect its graph and locate a failure, expired deadline or external interruption. |
