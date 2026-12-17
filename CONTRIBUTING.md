@@ -65,7 +65,7 @@ moon package --list
 
 Review the generated `.mbti` diff for public API changes. CI tests debug and release builds, runs the examples and checks the package. The examples script checks links from both root guides, compares their code blocks and verifies each walkthrough against its source. The build workflow script runs the README code in a temporary Git project and checks the diagram and the source ZIP. The examples and design notes stay out of the published package.
 
-The [build workflow](examples/build_workflow/README.md) checks need Git, `cp` and `unzip`. They use a temporary project and the checkout's Moonsh code. The separate `--published` smoke check also resolves Moonsh 0.2.0 from Mooncakes to verify the generated archive. Its first run may require network access.
+The [build workflow](examples/build_workflow/README.md) checks need Git, `cp` and `unzip`. They use a temporary project and the checkout's Moonsh code. The separate `--published` check runs the [introductory script](examples/composition/checks.mbtx), checks its manifest and runs the [ZIP verifier](examples/build_workflow/sample/tools/verify_archive.mbtx). Both scripts pin the same published Moonsh dependency. The first run may require network access to Mooncakes.
 
 ## Coverage
 

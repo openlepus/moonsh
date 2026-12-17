@@ -1,7 +1,7 @@
 ----
 import {
   "moonbitlang/core/env",
-  "openlepus/moonsh@0.2.0" @sh,
+  "openlepus/moonsh@0.5.0" @sh,
 }
 ----
 
