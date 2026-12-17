@@ -26,70 +26,17 @@ async fn build(sh : @sh.Shell) -> Unit {
 
 `Step` 定义任务，`Run` 执行计划。将[完整脚本](examples/composition/checks.mbtx)保存为 `tools/checks.mbtx`，在 MoonBit 项目根目录运行 `moon run tools/checks.mbtx`。
 
-![同一计划执行两次。第一次成功生成 ZIP，第二次单元测试返回退出码 2，打包步骤被跳过。](assets/workflow.gif)
+![并行任务下方实时显示日志，成功后折叠为行数。测试失败时保留差异并跳过打包。](assets/workflow.gif)
 
-这个[构建示例](examples/build_workflow/README.md#did-this-run-produce-the-archive)包含三项独立检查，最多同时运行两项。第一次执行成功生成 ZIP，第二次因测试失败跳过打包。最终报告会列出哪些任务已执行、哪些被跳过。
+[运行示例](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md#preview-and-run)包含三项独立检查，最多同时执行两项。打包任务逐个校验 ZIP 中的文件，任务下方滚动显示最近三行日志，成功后折叠为一行摘要。第二次运行故意让测试失败，任务树保留了预期值与实际值的差异，并标明打包已跳过。
 
-<details>
-<summary>运行演示、预览依赖图与输出 CI 进度</summary>
-
-上面的 `checks.mbtx` 使用 Mooncakes 上的 Moonsh 0.3.0。在 Linux 上安装稳定版 MoonBit，首次使用时运行 `moon update` 更新索引。
-
-录屏中的 `workflow` 是临时 Bash 别名，展开为 `moon run examples/build_workflow -- "$project"`。按[准备步骤](examples/build_workflow/README.md#preview-and-run)创建示例项目副本并设置别名。可选参数 `--demo` 为任务添加短暂延时，便于观察调度过程。
-
-在仓库根目录执行以下命令。示例只输出 DOT，Graphviz 负责绘图，Kitty 负责显示。
-
-```sh
-moon run examples/build_workflow -- examples/build_workflow/sample package --dot \
-  | dot -Tpng | kitten icat
-```
-
-![Kitty 中的计划树、Graphviz 依赖图以及供 CI 使用的逐行进度。](assets/workflow-modes.gif)
-
-普通终端可将 `dot -Tpng | kitten icat` 换成 `dot -Tpng -o plan.png`，将图片保存到文件。[示例命令行](examples/build_workflow/README.md#select-output-for-a-terminal-or-a-script)默认预览任务树。加上 `--run` 后，交互终端原位刷新任务树，CI 逐行输出 `[n/N]` 进度。可用 `--progress=plain` 显式指定纯文本，或用 `--no-progress` 仅保留子进程输出与最终报告。
-
-</details>
+向 `@sh.script` 或 `plan.run` 传入 `reporter=@console.tree` 即可显示实时任务树。在 CI 环境中，[控制台组件](https://github.com/openlepus/moonsh/blob/main/console/README.md)自动切换为逐行输出。
 
 ## 构建流水线示例
 
-测试和 API 文档生成共享同一个编译任务，测试还依赖格式检查。两个分支均成功后，`moon package` 生成源码 ZIP 包，随后由 MoonBit 闭包将 Git 提交哈希和产物文件列表写入 `manifest.json`。
-
-<details>
-<summary>查看依赖图、完整脚本和运行方法</summary>
-
-```mermaid
-flowchart LR
-  n0["Check formatting"]
-  n1["Build"]
-  n2["Tests"]
-  n3["API docs"]
-  n4["ZIP"]
-  n5["Artifact manifest"]
-  n0 --> n2
-  n1 --> n2
-  n1 --> n3
-  n2 --> n4
-  n3 --> n4
-  n4 --> n5
-```
-
-`a + b` 在 `a` 成功后启动 `b`，`a & b` 允许两者并行执行。两个分支引用同一个 `compile`，每次运行计划只调用一次 `moon build`。
+测试与 API 文档生成共享同一个构建任务，测试还依赖格式检查。两条分支都成功后，流水线生成源码包，并由 MoonBit 闭包将文件名和 Git 提交哈希写入清单。
 
 ```moonbit nocheck
-///|
-using @sh {type Step, type Line}
-
-///|
-fn write_manifest(rev : String) -> (async () -> Unit) raise {
-  guard !rev.is_empty() else { fail("Missing revision") }
-  let out = "_build/\{rev}"
-  () => {
-    let files = @fs.readdir("\{out}/publish", sort=true)
-    let info : Json = { "commit": Json(rev), "files": Json(files) }
-    @fs.write_text("\{out}/manifest.json", info.stringify())
-  }
-}
-
 ///|
 fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
   let Step(format) = sh.stage("Check formatting") <+ "moon fmt --check"
@@ -103,45 +50,9 @@ fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
   let document = compile + docs
   (verify & document) + zip + manifest
 }
-
-///|
-async fn build(sh : @sh.Shell) -> Unit {
-  let Line(rev) = sh <+ "git rev-parse --short HEAD"
-  let plan = pipeline(sh, rev).within(120_000)
-  println(plan.render(Mermaid))
-  let @sh.Run = sh[plan]
-}
-
-///|
-async fn main {
-  @sh.script(build, jobs=2)
-}
 ```
 
-`Step` 将命令或函数定义为待调度的任务。`write_manifest(rev)` 在构造计划时校验提交哈希并计算输出路径。返回的闭包在打包成功后才读取产物列表并写入清单。
-
-`Line` 立即执行 Git 命令并读取提交哈希。脚本导出 Mermaid 依赖图后，`Run` 启动计划并等待完成。最多同时运行两个任务，整个计划限时 120 秒。测试失败时，脚本跳过打包和清单生成，以非零状态退出。
-
-同步函数 `pipeline` 通过 `sh.stage(label)` 为各个步骤命名。名称会出现在计划预览、执行进度和错误信息中，应避免包含敏感信息。
-
-如需使用默认名称，可将函数声明改为 `async fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan`，再省略 `stage`。直接写 `let Step(compile) = sh <+ "moon build"` 和 `let Step(manifest) = sh[write_manifest(rev)]` 需要异步函数，默认名称分别为 `Command` 和 `Function`。两个任务仍会延迟到计划执行时才启动。
-
-使用已发布版本时，在项目根目录执行 `moon add openlepus/moonsh`，参阅[对应版本的指南](https://mooncakes.io/docs/openlepus/moonsh)。具名函数任务要求所用版本提供 `Stage::task`。如需使用本地源码，添加依赖后在两个项目的共同父目录执行 `moon work init /path/to/project /path/to/moonsh`。
-
-构建示例要求项目至少有一次 Git 提交。将示例保存为 `tools/ci/main.mbt`，并在 `tools/ci/moon.pkg` 中声明依赖和包类型。
-
-```text
-import {
-  "moonbitlang/core/async/fs",
-  "openlepus/moonsh" @sh,
-}
-
-pkgtype(kind: "executable")
-```
-
-执行 `moon run tools/ci`。输出目录 `_build/<提交哈希>/` 包含 `publish/` 下的源码包和 `manifest.json`。在 `.moonignore` 中添加 `/tools/` 可从源码包中排除构建脚本。
-
-</details>
+[完整示例](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md#generate-an-artifact-manifest)包含 `write_manifest` 的定义、依赖图和运行方法。`stage` 用于指定公开的任务名称，省略时使用默认名称。
 
 ## API 速查
 
@@ -208,7 +119,7 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 | `sh.at(dir)`、`sh.env(vars)`、`sh.accept([0, 1])` | 为新命令设置工作目录、环境变量和允许的退出码。默认仅接受退出码 0。 |
 | `plan.within(ms)`、`plan.run(jobs=2)` | 设置包含排队时间的超时，或直接执行计划。每次提交独立限制并发数，默认为 2。 |
 | `@sh.script(workflow, reporter=@console.plain)` | 导入 [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md)，逐行输出进度、带任务标识的命令日志和含耗时的执行报告。 |
-| `plan.run(reporter=@console.tree)` | 在实时任务树中查看并行任务的状态和耗时。CI 和重定向场景自动使用纯文本。省略 `reporter` 时调度器默认静默。 |
+| `plan.run(reporter=@console.tree)` | 在任务树中查看状态、耗时和最近的日志。需要完整日志时使用 Plain。CI 和重定向场景自动切换为 Plain。 |
 | `@jsonl.reporter(write_line, logs=true, on_error~)` | 向专用通道发送 [JSON Lines](https://github.com/openlepus/moonsh/blob/main/jsonl/README.md)。省略 `logs=true` 时仅发送生命周期事件。子进程输出可能包含敏感或不可信的文本。 |
 | `@sh.reporters([@console.tree, events])` | 在终端展示任务树，同时向独立通道发送同一次执行的事件。 |
 | `let @sh.Report(report) = sh[plan]` | 通过 `report.succeeded()` 或 `report.failed()` 判断执行结果，按需调用 `report.check()`。 |

@@ -1,8 +1,8 @@
 # Moonsh artwork
 
-[Workflow recording](workflow.gif) shows two real runs of the [package example](../examples/build_workflow/README.md#did-this-run-produce-the-archive) in Kitty. The example's `--demo` option adds delays inside the tasks so the two job slots are easy to follow. The second run redirects stderr to a temporary log to keep the failed test and skipped archive visible.
+[Workflow recording](workflow.gif) shows the [build workflow](../examples/build_workflow/README.md#preview-and-run) in Kitty. Three independent checks share two job slots. Logs appear beneath their tasks, then fold as each task succeeds. The second run keeps a failed test's diff visible above the skipped archive.
 
-[Output modes](workflow-modes.gif) shows the preview, the inline diagram and a plain CI log. The terminal uses `workflow` as an alias for `moon run examples/build_workflow -- "$project"`. The diagram uses the style below with a transparent background and higher DPI. Both recordings capture the actual window with Grim and use FFmpeg to encode the GIFs. The static views hold for readability.
+The terminal uses `workflow` as an alias for `moon run examples/build_workflow -- "$project"`. Run `workflow package --run --demo` on a clean sample. The archive task pauses between ZIP entry checks so you can see the latest three lines scroll. Change the [test expectation](../examples/build_workflow/README.md#did-this-run-produce-the-archive) in the temporary copy and run `workflow package --run`. Kitty used an underline cursor for the recording (`-o cursor_shape=underline`). FFmpeg captured both runs on a dedicated X display and encoded the GIF at 1200 × 675.
 
 [Workflow graph](workflow-plan.png) is the package plan rendered with Graphviz. Regenerate it from the repository root with DejaVu Sans installed.
 

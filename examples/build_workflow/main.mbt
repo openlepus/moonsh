@@ -23,47 +23,21 @@ async fn check_guide(project : String) -> Unit {
 }
 
 ///|
-/// Keep concurrent child output off the progress stream. With progress
-/// disabled the commands inherit their usual stdout and stderr.
-fn output(cmd : @process.Cmd, log : String?) -> @process.Cmd {
-  match log {
-    None => cmd
-    Some(path) =>
-      cmd.with_context(stdout=AppendFile(path[:]), stderr=DuplicateStdout)
-  }
-}
-
-///|
-async fn archive_source(input : (@sh.Context, String?)) -> Unit {
-  let (sh, log) = input
-  if log is None {
-    @stdio.stdout.text.write("Creating source archive\n")
-  }
-  output(sh <+ "moon package --list", log).run() |> ignore
-  // Packaging can succeed with an empty ZIP under a parent .moonignore.
-  output(sh <+ "unzip -tq _build/publish/demo-release_name-0.1.0.zip", log).run()
-  |> ignore
-}
-
-///|
-fn stages(
-  project : String,
-  log? : String,
-  demo~ : Bool = false,
-) -> Stages raise {
+fn stages(project : String, demo~ : Bool = false) -> Stages raise {
   let sh = @sh.context().at(project)
-  // Delays belong to the example tasks, never to the scheduler or clock.
+  // Keep real command output visible briefly before successful tasks fold.
+  // A failed command still stops the sequence immediately.
   fn command(
     label : String,
     cmd : @process.Cmd,
     seconds : String,
   ) -> Plan raise {
     let task = if demo {
-      @process.Cmd::sequence([sh.command("sleep", [seconds]), cmd])
+      @process.Cmd::sequence([cmd, sh.command("sleep", [seconds])])
     } else {
       cmd
     }
-    @sh.step(label, output(task, log))
+    @sh.step(label, task)
   }
   let format = command("Formatting", sh <+ "moon fmt --check", "2.8")
   let compile = command("Build library", sh <+ "moon build --deny-warn", "2.6")
@@ -78,15 +52,29 @@ fn stages(
     },
     project,
   )
-  let archive = @sh.action(
+  // One command sequence keeps packaging and ZIP validation in the same
+  // observable step. A parent .moonignore can leave a successful ZIP empty.
+  let zip = "_build/publish/demo-release_name-0.1.0.zip"
+  let archive_checks : Array[@process.Cmd] = [
+    sh <+ "echo Creating source archive",
+    sh <+ "moon package --list",
+    sh <+ "unzip -tq \{zip}",
+  ]
+  if demo {
+    // Check the sample's required entries one by one so the live tail
+    // advances while the archive task is running.
+    for
+      file in [
+        "moon.mod", "moon.pkg", "lib.mbt", "lib_test.mbt", "README.md", "docs/usage.md",
+      ] {
+      archive_checks.push(sh <+ "unzip -tqq \{zip} \{file}")
+      archive_checks.push(sh <+ "echo Verified \{file}")
+      archive_checks.push(sh <+ "sleep 0.55")
+    }
+  }
+  let archive = @sh.step(
     "Source archive",
-    input => {
-      if demo {
-        @async.sleep(1400)
-      }
-      archive_source(input)
-    },
-    (sh, log),
+    @process.Cmd::sequence(archive_checks),
   )
   { format, compile, guide, tests, archive, }
 }
@@ -203,14 +191,7 @@ async fn workflow(
   execution : Execution,
 ) -> Unit {
   let paths = if mode == "changed" { changed_paths(sh.at(project)) } else { [] }
-  let dir = match execution {
-    Execute(Auto | Demo | Tree | Plain) =>
-      Some(@fs.tmpdir(prefix="moonsh-progress"))
-    _ => None
-  }
-  defer (if dir is Some(path) { @fs.remove(path, recursive=true) })
-  let log = dir.map(path => path + "/commands.log")
-  let steps = stages(project, log?, demo=execution is Execute(Demo))
+  let steps = stages(project, demo=execution is Execute(Demo))
   let plan = select_plan(steps, mode, paths).within(60000)
   let view = plan.inspect()
   if mode == "package" {
@@ -223,29 +204,8 @@ async fn workflow(
       plan.run(jobs=JOBS, on_report=report => {
         println(@console.report_text(report))
       })
-    Execute(display) => {
-      errdefer @async.protect_from_cancel(() => replay_log(log))
-      let reporter : @sh.Reporter = match display {
-        Plain => @console.plain
-        _ => @console.tree
-      }
-      plan.run(jobs=JOBS, reporter~)
-    }
-  }
-}
-
-///|
-/// Stream the log without loading it into memory. A missing log (for
-/// example, a failed guide check) must never replace the original error.
-async fn replay_log(log : String?) -> Unit {
-  if log is Some(path) {
-    try {
-      let file = @fs.open(path, mode=ReadOnly)
-      defer file.close()
-      @stdio.stderr.write_reader(file)
-    } catch {
-      _ => ()
-    }
+    Execute(Plain) => plan.run(jobs=JOBS, reporter=@console.plain)
+    Execute(Auto | Demo | Tree) => plan.run(jobs=JOBS, reporter=@console.tree)
   }
 }
 

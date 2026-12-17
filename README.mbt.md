@@ -26,70 +26,17 @@ async fn build(sh : @sh.Shell) -> Unit {
 
 `Step` defines a task. `Run` executes the plan. Save the [complete script](examples/composition/checks.mbtx) as `tools/checks.mbtx` and run `moon run tools/checks.mbtx` from a MoonBit project root.
 
-![Two runs of the same plan. The first creates a ZIP. In the second, tests fail with exit code 2 and packaging is skipped.](assets/workflow.gif)
+![Parallel checks show live output under each task. Successful logs fold to a count. A failed test keeps its diff visible and skips packaging.](assets/workflow.gif)
 
-In this [build example](examples/build_workflow/README.md#did-this-run-produce-the-archive), three independent checks share two job slots. The first run produces a ZIP. In the second, a failed test blocks packaging. The final report shows which tasks ran and which were skipped.
+In the [live example](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md#preview-and-run), three checks share two job slots. As the archive task verifies each file, its last three log lines scroll beneath it. On success, they fold into a line count. In the second run, a deliberately failing test leaves the diff visible and blocks packaging.
 
-<details>
-<summary>Run the demo, preview the graph and stream progress to CI</summary>
-
-The short `checks.mbtx` script above imports Moonsh 0.3.0 from Mooncakes. Use stable MoonBit on Linux and run `moon update` to initialize the registry on a fresh installation.
-
-The recording uses `workflow` as a temporary Bash alias for `moon run examples/build_workflow -- "$project"`. Follow the [setup instructions](examples/build_workflow/README.md#preview-and-run) to create a sample project and define the alias. The optional `--demo` flag slows the tasks down so you can see the scheduling decisions.
-
-Run from the repository root. The example emits DOT without executing any tasks. Graphviz renders the image and Kitty displays it.
-
-```sh
-moon run examples/build_workflow -- examples/build_workflow/sample package --dot \
-  | dot -Tpng | kitten icat
-```
-
-![Kitty shows the plan tree, its Graphviz diagram and plain progress lines for CI.](assets/workflow-modes.gif)
-
-To save a file, replace `dot -Tpng | kitten icat` with `dot -Tpng -o plan.png`. The [example CLI](examples/build_workflow/README.md#select-output-for-a-terminal-or-a-script) previews a tree by default. With `--run`, it updates that tree in a terminal and emits plain `[n/N]` events in CI. Use `--progress=plain` to request plain text or `--no-progress` to keep only child output and the final report.
-
-</details>
+Pass `reporter=@console.tree` to `@sh.script` or `plan.run` for the live display. The [console package](https://github.com/openlepus/moonsh/blob/main/console/README.md) automatically switches to line-by-line progress in CI.
 
 ## Example build pipeline
 
-Tests and API documentation share one build step. Tests also require a successful formatting check. Once both branches succeed, `moon package` creates the source ZIP. A MoonBit closure then records the Git commit hash and artifact filenames in `manifest.json`.
-
-<details>
-<summary>View the dependency graph, full script and setup</summary>
-
-```mermaid
-flowchart LR
-  n0["Check formatting"]
-  n1["Build"]
-  n2["Tests"]
-  n3["API docs"]
-  n4["ZIP"]
-  n5["Artifact manifest"]
-  n0 --> n2
-  n1 --> n2
-  n1 --> n3
-  n2 --> n4
-  n3 --> n4
-  n4 --> n5
-```
-
-`a + b` starts `b` only after `a` succeeds. `a & b` allows concurrent execution. Both branches reference `compile`, so the plan invokes `moon build` once per run.
+Two branches share a single build. Tests also require a formatting check. When both branches succeed, a MoonBit closure records the source archive and Git revision.
 
 ```moonbit nocheck
-///|
-using @sh {type Step, type Line}
-
-///|
-fn write_manifest(rev : String) -> (async () -> Unit) raise {
-  guard !rev.is_empty() else { fail("Missing revision") }
-  let out = "_build/\{rev}"
-  () => {
-    let files = @fs.readdir("\{out}/publish", sort=true)
-    let info : Json = { "commit": Json(rev), "files": Json(files) }
-    @fs.write_text("\{out}/manifest.json", info.stringify())
-  }
-}
-
 ///|
 fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
   let Step(format) = sh.stage("Check formatting") <+ "moon fmt --check"
@@ -103,45 +50,9 @@ fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
   let document = compile + docs
   (verify & document) + zip + manifest
 }
-
-///|
-async fn build(sh : @sh.Shell) -> Unit {
-  let Line(rev) = sh <+ "git rev-parse --short HEAD"
-  let plan = pipeline(sh, rev).within(120_000)
-  println(plan.render(Mermaid))
-  let @sh.Run = sh[plan]
-}
-
-///|
-async fn main {
-  @sh.script(build, jobs=2)
-}
 ```
 
-`Step` defines a command or function for later execution. `write_manifest(rev)` checks the revision and computes the output path when constructing the plan. Its returned closure reads the directory and writes the manifest only after packaging succeeds.
-
-`Line` runs Git immediately and captures the commit hash. The script exports the graph as Mermaid, then `Run` executes the plan with a limit of two concurrent tasks and a 120-second timeout. If tests fail, the script skips packaging and manifest generation and exits with a nonzero status.
-
-`sh.stage(label)` lets the synchronous `pipeline` function name each step. Labels appear in previews, progress and errors, so keep private data out of them.
-
-For default labels, declare `async fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan` and omit `stage`. The direct bindings `let Step(compile) = sh <+ "moon build"` and `let Step(manifest) = sh[write_manifest(rev)]` require an async function and use `Command` and `Function` respectively. Both steps remain deferred.
-
-For a published version, run `moon add openlepus/moonsh` and use the [guide for that version](https://mooncakes.io/docs/openlepus/moonsh). Named function steps require a version with `Stage::task`. To use a local checkout, run `moon work init /path/to/project /path/to/moonsh` in a shared parent directory after adding the dependency.
-
-The build example needs at least one Git commit. Save the example as `tools/ci/main.mbt` and declare the dependencies and package type in `tools/ci/moon.pkg`.
-
-```text
-import {
-  "moonbitlang/core/async/fs",
-  "openlepus/moonsh" @sh,
-}
-
-pkgtype(kind: "executable")
-```
-
-Run `moon run tools/ci`. The output directory `_build/<commit>/` contains `manifest.json` and the source ZIP under `publish/`. Add `/tools/` to `.moonignore` to exclude build scripts from the archive.
-
-</details>
+The [complete example](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md#generate-an-artifact-manifest) includes `write_manifest`, the dependency graph and setup instructions. Use `stage` to give a task a public label or omit it for a default name.
 
 ## API reference
 
@@ -208,7 +119,7 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `sh.at(dir)`, `sh.env(vars)`, `sh.accept([0, 1])` | Derive a working directory, environment or set of accepted exit codes. Only zero succeeds by default. |
 | `plan.within(ms)`, `plan.run(jobs=2)` | Set a timeout including queue time or execute a plan directly. Each submission has its own job limit, which defaults to two. |
 | `@sh.script(workflow, reporter=@console.plain)` | Import [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md) for line-by-line progress, task-labelled command output and a timed report. |
-| `plan.run(reporter=@console.tree)` | Follow concurrent tasks in a live tree. CI and redirected output use plain lines. Omit the reporter for silent scheduling. |
+| `plan.run(reporter=@console.tree)` | Follow task timers and recent output in a live tree. Use Plain for a full transcript. CI and redirected output select Plain automatically. |
 | `@jsonl.reporter(write_line, logs=true, on_error~)` | Send [JSON Lines](https://github.com/openlepus/moonsh/blob/main/jsonl/README.md) to a dedicated destination. Omit `logs=true` for lifecycle events only. Child output can contain sensitive or untrusted text. |
 | `@sh.reporters([@console.tree, events])` | Observe one run in the terminal and send events to a separate stream. |
 | `let @sh.Report(report) = sh[plan]` | Inspect `report.succeeded()` or `report.failed()` before calling `report.check()`. |

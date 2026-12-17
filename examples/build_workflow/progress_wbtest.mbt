@@ -1,13 +1,9 @@
 ///|
-async test "a failed action without a child log still raises its original error" {
+async test "a failed action without child output still raises its original error" {
   let project = @fs.tmpdir(prefix="moonsh-logs")
   defer @fs.remove(project, recursive=true)
   @fs.write_text(project + "/README.md", "No guide link")
-  let empty = project + "/empty.log"
-  @fs.write_text(empty, "")
-  replay_log(Some(empty))
-  // A docs-only commit selects one action. No command can create a log
-  // or race the failure of the guide check.
+  // A docs-only commit selects one action and no command steps.
   @process.run("git", ["init", "-q", "-b", "test"], cwd=project) |> ignore
   @process.run("git", ["add", "README.md"], cwd=project) |> ignore
   @process.run(
