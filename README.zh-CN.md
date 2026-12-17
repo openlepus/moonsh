@@ -9,42 +9,33 @@
 
 [English](https://github.com/openlepus/moonsh/blob/main/README.mbt.md) · 简体中文
 
-**Moonsh 是面向 MoonBit 的通用任务编排 DSL。** 开发者将 Shell 命令和 MoonBit 函数组合为可复用的执行计划（`Plan`），自行定义任务及其依赖关系。Moonsh 负责依赖校验、任务调度和并发控制。
+**Moonsh 是面向 MoonBit 的通用任务编排 DSL。** 用同一套语法调度 Shell 命令和 MoonBit 函数。`+` 表示顺序执行，`&` 允许并行执行。
 
-[计划组合](#计划组合) · [构建示例](#构建流水线示例) · [快速开始](#快速开始) · [模式匹配](#模式匹配) · [运算符与参数](#运算符与参数) · [执行控制](#执行控制)
+编译成功后，测试和 API 文档生成可以并行执行。
 
-## 计划组合
-
-执行计划可以作为参数传入函数，也可以组合后作为结果返回。组合本身不会启动任务。例如，先加载一次数据集，再并发计算统计指标和构建索引，待两者完成后统一发布结果。
-
-```mbt check
+```moonbit nocheck
 ///|
-fn process_data(
-  load : @sh.Plan,
-  statistics : @sh.Plan,
-  index : @sh.Plan?,
-  publish : @sh.Plan,
-) -> @sh.Plan {
-  let analyze = match index {
-    Some(step) => statistics & step
-    None => statistics
-  }
-  load + analyze + publish
+async fn build(sh : @sh.Shell) -> Unit {
+  let Step(compile) = sh <+ "moon build"
+  let Step(tests) = sh <+ "moon test"
+  let Step(docs) = sh <+ "moon doc --target-dir _build/api"
+
+  let @sh.Run = sh[compile + (tests & docs)]
 }
 ```
 
-构造计划时传入 `Some(index)` 或 `None`。选择 `None` 时，依赖图中不会出现索引任务。执行前可用 `plan.inspect()` 检查所选任务的依赖，或用 `plan.render(Tree)` 预览任务树。闭包内部的运行时分支对计划检查不可见。
-
-[组合示例](examples/composition/README.md)展示了如何混合调度命令和函数。下面以软件构建为例，展示同一套机制在实际工作流中的用法。
+`Step` 定义任务，`Run` 执行计划。将[完整脚本](examples/composition/checks.mbtx)保存为 `tools/checks.mbtx`，在 MoonBit 项目根目录运行 `moon run tools/checks.mbtx`。
 
 ![同一计划执行两次。第一次成功生成 ZIP，第二次单元测试返回退出码 2，打包步骤被跳过。](assets/workflow.gif)
 
-[工作流示例](examples/build_workflow/README.md#did-this-run-produce-the-archive)以并发上限 2 调度 3 项独立检查。文档检查结束后，编译立即启动，格式检查仍在运行。各任务结束时，计时随之停止。第一次执行成功生成 ZIP，第二次因单元测试失败跳过打包。
-
-录屏中的 **`workflow` 是临时 Bash 别名**，展开为 `moon run examples/build_workflow -- "$project"`。`$project` 指向[准备步骤](examples/build_workflow/README.md#preview-and-run)创建的示例项目副本。可选的 `--demo` 为示例任务添加短暂延时，便于观察调度过程。
+这个[构建示例](examples/build_workflow/README.md#did-this-run-produce-the-archive)包含三项独立检查，最多同时运行两项。第一次执行成功生成 ZIP，第二次因测试失败跳过打包。最终报告会列出哪些任务已执行、哪些被跳过。
 
 <details>
-<summary>预览任务树、绘制依赖图与输出 CI 进度</summary>
+<summary>运行演示、预览依赖图与输出 CI 进度</summary>
+
+上面的 `checks.mbtx` 使用 Mooncakes 上的 Moonsh 0.3.0。在 Linux 上安装稳定版 MoonBit，首次使用时运行 `moon update` 更新索引。
+
+录屏中的 `workflow` 是临时 Bash 别名，展开为 `moon run examples/build_workflow -- "$project"`。按[准备步骤](examples/build_workflow/README.md#preview-and-run)创建示例项目副本并设置别名。可选参数 `--demo` 为任务添加短暂延时，便于观察调度过程。
 
 在仓库根目录执行以下命令。示例只输出 DOT，Graphviz 负责绘图，Kitty 负责显示。
 
@@ -62,6 +53,9 @@ moon run examples/build_workflow -- examples/build_workflow/sample package --dot
 ## 构建流水线示例
 
 测试和 API 文档生成共享同一个编译任务，测试还依赖格式检查。两个分支均成功后，`moon package` 生成源码 ZIP 包，随后由 MoonBit 闭包将 Git 提交哈希和产物文件列表写入 `manifest.json`。
+
+<details>
+<summary>查看依赖图、完整脚本和运行方法</summary>
 
 ```mermaid
 flowchart LR
@@ -132,10 +126,6 @@ async fn main {
 
 如需使用默认名称，可将函数声明改为 `async fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan`，再省略 `stage`。直接写 `let Step(compile) = sh <+ "moon build"` 和 `let Step(manifest) = sh[write_manifest(rev)]` 需要异步函数，默认名称分别为 `Command` 和 `Function`。两个任务仍会延迟到计划执行时才启动。
 
-## 快速开始
-
-在 Linux 上安装稳定版 MoonBit。在 Moonsh 仓库根目录执行 `moon run examples/composition`，查看并行分支的执行顺序与汇合结果。
-
 使用已发布版本时，在项目根目录执行 `moon add openlepus/moonsh`，参阅[对应版本的指南](https://mooncakes.io/docs/openlepus/moonsh)。具名函数任务要求所用版本提供 `Stage::task`。如需使用本地源码，添加依赖后在两个项目的共同父目录执行 `moon work init /path/to/project /path/to/moonsh`。
 
 构建示例要求项目至少有一次 Git 提交。将示例保存为 `tools/ci/main.mbt`，并在 `tools/ci/moon.pkg` 中声明依赖和包类型。
@@ -151,7 +141,21 @@ pkgtype(kind: "executable")
 
 执行 `moon run tools/ci`。输出目录 `_build/<提交哈希>/` 包含 `publish/` 下的源码包和 `manifest.json`。在 `.moonignore` 中添加 `/tools/` 可从源码包中排除构建脚本。
 
-## 模式匹配
+</details>
+
+## API 速查
+
+同一条命令，等号左侧的模式决定何时执行以及返回什么。
+
+| 写法 | 效果 |
+| --- | --- |
+| `let Step(read) = sh <+ "git rev-parse HEAD"` | 定义任务，等待调度。 |
+| `let Line(rev) = sh <+ "git rev-parse HEAD"` | 立即执行并读取提交哈希。 |
+| `let @sh.Run = sh <+ "git rev-parse HEAD"` | 立即执行，直接输出提交哈希。 |
+| `let Step(save) = sh[save_results]` | 将 MoonBit 异步函数定义为待调度的任务。 |
+
+<details>
+<summary>模式匹配 · 捕获输出、启动后台任务和等待结果</summary>
 
 MoonBit 的 `let` 语句支持[模式匹配](https://docs.moonbitlang.cn/language/fundamentals.html#pattern-matching)。在 `let Step(p) = sh <+ "moon build"` 中，`Step(p)` 是模式，`p` 绑定到一个 `Plan`。Moonsh 根据等号左侧的模式确定执行时机和返回值。
 
@@ -170,7 +174,10 @@ MoonBit 的 `let` 语句支持[模式匹配](https://docs.moonbitlang.cn/languag
 
 `let @sh.Job(h) = sh <+ "git status --short"` 启动命令，`let @sh.Await(s) = sh[h]` 等待结果。直接调用 `h.wait()` 可取得原始类型的结果（`String` 或 `Unit`）。重复等待同一句柄不会重新执行任务。`@sh.script` 返回前会等待所有子任务结束。
 
-## 运算符与参数
+</details>
+
+<details>
+<summary>运算符与参数 · 复用任务、连接管道和传递参数</summary>
 
 | 语法 | 语义 |
 | --- | --- |
@@ -187,7 +194,10 @@ MoonBit 的 `let` 语句支持[模式匹配](https://docs.moonbitlang.cn/languag
 
 Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符展开、命令替换或 `&&`。动态程序路径或显式参数列表使用 `sh.command(program, args)`。[子进程的 `PATH`](https://github.com/openlepus/moonsh/blob/main/docs/known-issues.md#a-private-path-may-select-the-wrong-program) 不一定影响启动时的程序查找。需要指定可执行文件时，请传入绝对路径。
 
-## 执行控制
+</details>
+
+<details>
+<summary>执行控制 · 并发、超时、进度、报告和依赖查询</summary>
 
 | API | 用途 |
 | --- | --- |
@@ -210,6 +220,8 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 [校验打包规则](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan)时，可将打包任务命名为 `ZIP`，通过 `let view = plan.inspect()` 获取依赖图。`view.find("ZIP")` 应至少匹配一个任务。对每个匹配项检查 `output.requires(view.node(tests))`，确保独立副本也依赖测试。
 
 [执行报告](https://github.com/openlepus/moonsh/blob/main/docs/design.md#run-reports)区分成功（`Succeeded`）、失败（`Failed(reason)`）、启动后被取消（`Cancelled`）和已选入计划但未启动（`Skipped`）。例如，测试失败后目录中可能仍有上次生成的 ZIP，可以通过打包节点的结果判断本次是否执行了打包。
+
+</details>
 
 ## 更多示例
 

@@ -2,6 +2,8 @@
 
 [Moonsh guide](../../README.mbt.md)
 
+[The introductory script](checks.mbtx) runs `moon build` once. Tests and documentation can start together after the build succeeds. Save it as `tools/checks.mbtx` in a MoonBit project and run `moon run tools/checks.mbtx` at the project root. It imports Moonsh 0.3.0 from Mooncakes.
+
 [The program](main.mbt) treats commands and a named MoonBit function as interchangeable plans. A regular function can accept a variable number of branches and return a reusable plan.
 
 ```moonbit nocheck

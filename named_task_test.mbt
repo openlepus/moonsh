@@ -1,5 +1,18 @@
 ///|
-async test "the README data plan publishes after both consumers finish" {
+async test "publication waits for every selected consumer of the dataset" {
+  fn process_data(
+    load : @sh.Plan,
+    statistics : @sh.Plan,
+    index : @sh.Plan?,
+    publish : @sh.Plan,
+  ) -> @sh.Plan {
+    let analyze = match index {
+      Some(step) => statistics & step
+      None => statistics
+    }
+    load + analyze + publish
+  }
+
   let order : Array[String] = []
   fn task(name : String) -> @sh.Plan {
     @sh.task(name, () => order.push(name))

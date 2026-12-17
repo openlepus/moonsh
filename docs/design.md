@@ -14,7 +14,7 @@ The public label appears in previews, graphs, events, reports and errors. It doe
 
 A higher-order function can validate configuration and choose a closure before returning it. For example, the [guide](../README.mbt.md#example-build-pipeline) checks a revision and computes a destination while constructing the plan. The closure performs filesystem operations only during execution.
 
-To make a decision visible in the dependency graph, select **plans** before composing them. In [the data example](../README.mbt.md#plan-composition), the presence of an index changes the prerequisites of publication. Omitting the index removes its node entirely. This differs from a selected task that the scheduler skips after a failure.
+To make a decision visible in the dependency graph, select **plans** before composing them. In the [optional index test](../named_task_test.mbt), publication waits for statistics and, when selected, an index. Omitting the index removes its node entirely. This differs from a selected task that the scheduler skips after a failure.
 
 Inspection checks the resulting graph, including cycles, scope conflicts and prerequisite relationships. It cannot infer the behavior of a closure or predict results produced during execution. A factory is ordinary MoonBit code and runs even when the caller only requests a preview. Keep it free of resource acquisition and other external effects when previews must be inert.
 

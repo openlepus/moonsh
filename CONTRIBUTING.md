@@ -43,7 +43,7 @@ Use `*_test.mbt` for public behavior and `*_wbtest.mbt` for package-private code
 ```sh
 moon version --all
 moon info
-moon fmt . .github/scripts/*.mbtx examples/build_workflow/sample/tools/*.mbtx
+moon fmt . .github/scripts/*.mbtx examples/composition/*.mbtx examples/build_workflow/sample/tools/*.mbtx
 moon check --deny-warn
 moon test --deny-warn
 moon test --target native --deny-warn
