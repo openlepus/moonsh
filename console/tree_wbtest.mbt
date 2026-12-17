@@ -321,7 +321,7 @@ async test "interruption during a fallback log write releases the lock before th
   let reporter : @sh.Reporter = run => open_tree(run, display, _ => None)
   let error = @test.expect_error_async(() => command.within(200).run(reporter~))
   assert_true(error is @sh.TimedOut(_, 200))
-  assert_false(display.writing)
+  assert_true(display.pending.is_empty())
   assert_eq(display.active, 0)
   assert_true(display.lock.try_acquire())
   display.lock.release()

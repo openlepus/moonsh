@@ -28,6 +28,37 @@ struct RunInfo {
   jobs : Int32
   // Finalizers for partially opened compositions, shared across nesting.
   opening : Array[(RunReport) -> Unit]
+  drains : Array[async () -> Unit noraise]
+}
+
+///|
+/// Console progress and report callbacks are synchronous. Give their
+/// writer an async boundary after each notification, including cleanup.
+#internal(internal, "For Moonsh's console reporters")
+#doc(hidden)
+pub fn RunInfo::on_flush(
+  self : RunInfo,
+  drain : async () -> Unit noraise,
+) -> Unit {
+  self.drains.push(drain)
+}
+
+///|
+async fn RunInfo::flush(self : RunInfo) -> Unit noraise {
+  for drain in self.drains {
+    drain()
+  }
+}
+
+///|
+/// After cancellation, give the writer a bounded chance to deliver the
+/// summary. A stalled reader must not prevent the original error escaping.
+async fn RunInfo::finish_output(self : RunInfo) -> Unit noraise + nocancel {
+  guard !self.drains.is_empty() else { return }
+  defer self.drains.clear()
+  @async.protect_from_cancel(() => @async.with_timeout(5000, () => self.flush())) catch {
+    _ => eprintln("Moonsh could not finish writing the report")
+  }
 }
 
 ///|

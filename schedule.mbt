@@ -78,7 +78,10 @@ async fn Compiled::execute(
 ) -> Unit {
   let { jobs, reporter, .. } = executor
   let timed = report.map(report => {
-    (RunInfo::{ report, jobs, opening: [], }, @bench.monotonic_clock_start())
+    (
+      RunInfo::{ report, jobs, opening: [], drains: [], },
+      @bench.monotonic_clock_start(),
+    )
   })
   let mut observer = listener()
   defer (if timed is Some((run, start)) {
@@ -99,6 +102,7 @@ async fn Compiled::execute(
     if observer.on_report is Some(finish) {
       finish(result)
     }
+    run.finish_output()
     if on_report is Some(deliver) {
       deliver(result)
     }
@@ -123,7 +127,7 @@ async fn Compiled::execute(
     slots: @semaphore.Semaphore(jobs),
     failed: false,
     signals: Map([]),
-    report,
+    run: timed.map(pair => pair.0),
   }
   if !observer.backgrounds.is_empty() {
     @async.with_task_group(group => {
@@ -153,7 +157,7 @@ priv struct Schedule {
   executor : Executor
   on_progress : ((NodeRef, Progress) -> Unit)?
   on_output : (async (NodeRef, Output) -> Unit noraise)?
-  report : RunReport?
+  run : RunInfo?
   slots : @semaphore.Semaphore
   mut failed : Bool
   signals : Map[NodeId, Completion]
@@ -226,8 +230,8 @@ async fn Schedule::schedule(
             @async.sleep(ms)
             self.failed = true
             let error = TimedOut(p.label, ms)
-            if self.report is Some(report) {
-              report.stop_once(
+            if self.run is Some(run) {
+              run.report.stop_once(
                 DeadlineExceeded({ view: self.plan.view, position: p, }),
                 error~,
               )
@@ -245,6 +249,11 @@ async fn Schedule::schedule(
           self.signal(view.vertices[parent].positions[0].id).wait()
         }
         execute_stage(self, p.label, index, refresh_scope~)
+        // A failure must reach the task group before waiting on a writer
+        // that a sibling might hold. The final report drains those events.
+        if self.run is Some(run) {
+          run.flush()
+        }
       })
   }
 }
@@ -284,22 +293,29 @@ async fn invoke_stage(
   }
   // Only admission counts as a start. Joining another occurrence, waiting
   // for a prerequisite, and waiting for a slot leave the result Skipped.
-  if state.report is Some(report) {
-    report.start(index)
-  }
-  if state.on_progress is Some(notify) {
-    notify({ view: state.plan.view, index, }, Started)
+  if state.run is Some(run) {
+    run.report.start(index)
   }
   // Cancellation can unwind directly past catch. Publish the same terminal
   // result to both observers after the invoked work has unwound.
   let mut outcome : Outcome = Cancelled
   defer {
     let result = if @async.is_being_cancelled() { Cancelled } else { outcome }
-    if state.report is Some(report) {
-      report.record(index, result)
+    if state.run is Some(run) {
+      run.report.record(index, result)
     }
     if state.on_progress is Some(notify) {
       notify({ view: state.plan.view, index, }, Finished(result))
+    }
+  }
+  if state.on_progress is Some(notify) {
+    notify({ view: state.plan.view, index, }, Started)
+    if state.run is Some(run) && !run.drains.is_empty() {
+      run.flush()
+      guard !state.failed else { return }
+      if @async.is_being_cancelled() {
+        @async.pause()
+      }
     }
   }
   let emit : (async (Output) -> Unit noraise)? = match state.on_output {
@@ -320,8 +336,11 @@ async fn invoke_stage(
         other => (ActionError, ActionFailed(label, other))
       }
       outcome = Failed(reason)
-      if state.report is Some(report) {
-        report.stop_once(StepFailed({ view: state.plan.view, index, }), error~)
+      if state.run is Some(run) {
+        run.report.stop_once(
+          StepFailed({ view: state.plan.view, index, }),
+          error~,
+        )
       }
       raise error
     }
@@ -330,8 +349,8 @@ async fn invoke_stage(
   // otherwise run directly in the caller. Parallel and deadline scopes
   // already have their own boundary. Never yield to their peers between
   // completing an invocation and recording its result.
-  if refresh_scope && state.report is Some(report) {
-    report.freeze(index)
+  if refresh_scope && state.run is Some(run) {
+    run.report.freeze(index)
     @async.pause()
   }
   completed = true

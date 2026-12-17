@@ -3,11 +3,10 @@
 /// submissions stay independent and switch to append-only lines until
 /// all writers have finished.
 priv struct Display {
-  write : (String) -> Unit
+  write : async (String) -> Unit
   output : async (@sh.OutputStream, String) -> Unit
   lock : @async.Mutex
-  pending : Array[String]
-  mut writing : Bool
+  pending : @queue.Queue[String]
   mut stdout_failed : Bool
   mut stderr_failed : Bool
   mut active : Int32
@@ -18,15 +17,14 @@ priv struct Display {
 
 ///|
 fn Display::new(
-  write : (String) -> Unit,
+  write : async (String) -> Unit,
   output? : async (@sh.OutputStream, String) -> Unit,
 ) -> Display {
   {
     write,
     output: output.unwrap_or((_, line) => write(line)),
     lock: @async.Mutex(),
-    pending: [],
-    writing: false,
+    pending: @queue.Queue([]),
     stdout_failed: false,
     stderr_failed: false,
     active: 0,
@@ -37,23 +35,8 @@ fn Display::new(
 }
 
 ///|
-/// Native println uses stdio buffering when redirected. Streamed command
-/// lines use the file descriptor, so flush progress first in this case.
-#cfg(target="native")
-extern "C" fn flush_stdout() = "moonsh_console_flush_stdout"
-
-///|
-#cfg(not(target="native"))
-fn flush_stdout() -> Unit {
-  ()
-}
-
-///|
 let stdout : Display = Display::new(
-  line => {
-    println(line)
-    flush_stdout()
-  },
+  line => @stdio.stdout.text.write("\{line}\n"),
   output=(stream, line) => {
     let target = match stream {
       Stdout => @stdio.stdout
@@ -66,7 +49,8 @@ let stdout : Display = Display::new(
 ///|
 /// Once runs overlap, keep their IDs and append-only mode until the
 /// last of those runs releases the display.
-fn Display::begin(self : Display, live~ : Bool) -> Unit {
+fn Display::begin(self : Display, run : @sh.RunInfo, live~ : Bool) -> Unit {
+  run.on_flush(() => self.drain())
   if self.active == 0 {
     self.stdout_failed = false
     self.stderr_failed = false
@@ -91,16 +75,33 @@ fn Display::erase(self : Display) -> String {
 }
 
 ///|
-/// An output write can suspend. Keep synchronous progress messages from
-/// splitting that line. Only progress and summaries can enter this queue.
+/// Progress and summaries are formatted synchronously. Write them at the
+/// next notification boundary, sharing the lock with streamed commands.
 fn Display::line(self : Display, text : String) -> Unit {
-  if self.stdout_failed {
-    return
+  if !self.stdout_failed {
+    self.pending.push(self.erase() + text)
   }
-  if self.writing {
-    self.pending.push(text)
-  } else {
-    (self.write)(self.erase() + text)
+}
+
+///|
+async fn Display::drain(self : Display) -> Unit noraise {
+  guard !self.pending.is_empty() else { return }
+  self.lock.acquire()
+  defer self.lock.release()
+  // Retry interrupted progress with the final report. If that last write
+  // also times out, never replay it on a subsequent submission.
+  errdefer (if self.active == 0 { self.pending.clear() })
+  while self.pending.peek() is Some(line) {
+    (self.write)(line) catch {
+      _ => {
+        self.pending.clear()
+        self.live = false
+        self.stdout_failed = true
+        eprintln("Moonsh could not write console output")
+        return
+      }
+    }
+    ignore(self.pending.pop())
   }
 }
 
@@ -133,14 +134,6 @@ fn log_writer(
     let source = if display.overlap { "\{run.id()} " } else { "" }
     let channel = if stderr { " stderr" } else { "" }
     let line = "[\{source}\{label}\{id}\{channel}] \{safe_label(part.text)}"
-    display.writing = true
-    defer {
-      display.writing = false
-      for message in display.pending {
-        display.line(message)
-      }
-      display.pending.clear()
-    }
     (display.output)(part.stream, display.erase() + line) catch {
       _ => {
         display.live = false
@@ -148,6 +141,7 @@ fn log_writer(
           display.stderr_failed = true
           display.line("Moonsh could not write command stderr")
         } else {
+          display.pending.clear()
           display.stdout_failed = true
           eprintln("Moonsh could not write command stdout")
         }
@@ -165,7 +159,7 @@ pub let plain : @sh.Reporter = run => stdout.plain(run)
 
 ///|
 fn Display::plain(self : Display, run : @sh.RunInfo) -> @sh.Listener {
-  self.begin(live=false)
+  self.begin(run, live=false)
   let total = run.view().nodes().length()
   let mut finished = 0
   @sh.listener(

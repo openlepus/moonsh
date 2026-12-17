@@ -1,5 +1,5 @@
 ///|
-fn plain_to(write : (String) -> Unit) -> @sh.Reporter {
+fn plain_to(write : async (String) -> Unit) -> @sh.Reporter {
   let display = Display::new(write)
   run => display.plain(run)
 }
@@ -198,6 +198,119 @@ async test "a suspended command write stays intact when a parallel task finishes
     lines.join("\n").contains("begin\n[Say] hello\n[1/2] Wait · succeeded"),
   )
   assert_true(display.pending.is_empty())
+}
+
+///|
+async test "a failed peer cancels a stalled log write before draining its report" {
+  let lines = []
+  let writing = @async.Cond()
+  let display = Display::new(line => lines.push(line), output=(_, _) => {
+    writing.signal()
+    @async.Cond().wait()
+  })
+  let fail_peer = @sh.task("Peer", () => {
+    writing.wait()
+    fail("stop")
+  })
+  let log : @sh.Plan = @sh.context()["Log"] <+ "echo hello"
+  let err = @test.expect_error_async(() => {
+    @async.with_timeout(3000, () => {
+      (fail_peer & log).run(reporter=run => display.plain(run))
+    })
+  })
+  assert_true(err is @sh.ActionFailed("Peer", _))
+  assert_true(lines.last().unwrap().contains("Stopped by Peer"))
+  assert_eq(lines.iter().count_if(l => l.contains("Log · cancelled")), 1)
+  assert_true(display.pending.is_empty())
+}
+
+///|
+async test "cancellation during progress drains the pending line and final report once" {
+  for finish_write in [false, true] {
+    let lines = []
+    let mut started = false
+    @async.with_task_group(group => {
+      let mut first = true
+      let reporter = plain_to(line => {
+        if first {
+          first = false
+          if finish_write {
+            ignore(@async.handle_cancellation(() => group.return_immediately()))
+          } else {
+            group.return_immediately()
+          }
+        }
+        lines.push(line)
+      })
+      @sh.task("Work", () => started = true).run(reporter~)
+    })
+    assert_false(started)
+    guard lines is ["[0/1] Work · running", finish, report] else {
+      fail("Unexpected output \{lines.join("\n")}")
+    }
+    assert_true(finish.has_prefix("[1/1] Work · cancelled"))
+    assert_true(report.has_suffix("\nInterrupted"))
+  }
+}
+
+///|
+async test "a peer failure during the running line prevents the action from starting" {
+  let writing = @async.Cond()
+  let mut started = false
+  let peer = @sh.task("Peer", () => {
+    writing.wait()
+    fail("stop")
+  })
+  let work = @sh.task("Work", () => started = true)
+  let reporter = plain_to(line => {
+    if line.contains("Work · running") {
+      writing.signal()
+      // Simulate a writer that returns normally when cancellation arrives.
+      ignore(@async.handle_cancellation(() => @async.Cond().wait()))
+    }
+  })
+  let err = @test.expect_error_async(() => {
+    @async.with_timeout(3000, () => (peer & work).run(reporter~))
+  })
+  assert_true(err is @sh.ActionFailed("Peer", _))
+  assert_false(started)
+}
+
+///|
+async test "an interrupted final write cannot leak a stale report to the next run" {
+  let lines = []
+  let display = Display::new(line => {
+    if line == "old summary" {
+      @async.Cond().wait()
+    }
+    lines.push(line)
+  })
+  display.line("old summary")
+  assert_true(@async.with_timeout_opt(25, () => display.drain()) is None)
+  assert_true(display.pending.is_empty())
+  @sh.task("Next", () => ()).run(reporter=run => display.plain(run))
+  assert_eq(lines.length(), 3)
+  assert_eq(lines[0], "[0/1] Next · running")
+}
+
+///|
+async test "a failed progress write does not replace a task error or poison the next run" {
+  let lines = []
+  let mut first = true
+  let reporter = plain_to(line => {
+    if first {
+      first = false
+      fail("closed")
+    }
+    lines.push(line)
+  })
+  let task = @sh.task("First", () => raise Failure("original error"))
+  let error = @test.expect_error_async(() => task.run(reporter~))
+  assert_true(error is @sh.ActionFailed("First", Failure("original error")))
+  assert_true(lines.is_empty())
+  @sh.task("Second", () => ()).run(reporter~)
+  assert_eq(lines.length(), 3)
+  assert_true(lines[0].contains("Second · running"))
 }
 
 ///|
