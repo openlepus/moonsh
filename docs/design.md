@@ -179,7 +179,18 @@ The correlation key is `(report.id(), node.id())`. The report exposes the valida
 
 `report.cause()` records the first reason admission stopped. `StepFailed(node)` identifies the failing node. In the report's view, `skipped.requires(node)` distinguishes a blocked dependent from unrelated work stopped by the same failure. `DeadlineExceeded(scope)` identifies the deadline occurrence, including its path and duration. A timeout can cancel running work while queued nodes stay skipped. `Interrupted` indicates external cancellation. Successful submissions return `None`.
 
-Reports contain public labels, graph metadata, outcomes and durations. They do not retain executable closures, arguments, environment values, output or the original exception. Choose labels suitable for logs.
+### Binding a report
+
+`let @sh.Report(report) = sh[plan]` submits a plan once and returns its completed report after cleanup. A stage failure stops admission as usual. Call `report.check()` after inspecting the results to propagate that failure. Use `Run` or `plan.run()` to propagate errors immediately after cleanup. Waiting on an existing handle creates no report.
+
+| Stop cause | `succeeded()` | `failed()` | `check()` |
+| --- | --- | --- | --- |
+| None | true | false | Returns normally |
+| StepFailed | false | true | Raises the original stage error |
+| DeadlineExceeded | false | true | Raises the timeout, even if no leaf failed |
+| Interrupted | false | false | No stage error to raise |
+
+External cancellation unwinds the submission. Open observers can inspect the interrupted report. Calling `check()` repeatedly leaves the original error intact. Every trusted listener with the report can recover that error. Holding a failed report keeps its payload alive, including data attached by an action. The built-in summaries and lifecycle events use public labels, outcomes and timing only. Keep labels suitable for logs.
 
 ## Design references
 

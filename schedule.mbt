@@ -54,6 +54,18 @@ pub async fn Input::run(
   } else {
     None
   }
+  plan.execute(jobs, report, reporter?, on_progress?, on_report?)
+}
+
+///|
+async fn Compiled::execute(
+  plan : Compiled,
+  jobs : Int32,
+  report : RunReport?,
+  reporter? : Reporter,
+  on_progress? : (NodeRef, Progress) -> Unit,
+  on_report? : (RunReport) -> Unit,
+) -> Unit {
   let mut observer = listener()
   defer (if report is Some(result) {
     if @async.is_being_cancelled() {
@@ -195,12 +207,14 @@ async fn Schedule::schedule(
           group.spawn_bg(no_wait=true) <| () => {
             @async.sleep(ms)
             self.failed = true
+            let error = TimedOut(p.label, ms)
             if self.report is Some(report) {
               report.stop_once(
                 DeadlineExceeded({ view: self.plan.view, position: p, }),
+                error~,
               )
             }
-            raise TimedOut(p.label, ms)
+            raise error
           }
           self.schedule(p.children[0])
         })
@@ -262,21 +276,23 @@ async fn execute_stage(
     None => None
   }
   (state.plan.work[index].invoke)(emit) catch {
-    @process.CommandFailed(code, ..) => {
-      outcome = Failed(ExitCode(code))
-      raise Exited(label, code)
-    }
-    @os_error.OsError(_, raw_code~, ..) => {
-      outcome = Failed(SystemCode(raw_code))
-      raise SystemError(label, raw_code)
-    }
-    e =>
+    cause => {
       if @async.is_being_cancelled() {
-        raise e
-      } else {
-        outcome = Failed(ActionError)
-        raise ActionFailed(label, e)
+        raise cause
       }
+      let (reason, error) : (StepFailure, StageError) = match cause {
+        @process.CommandFailed(code, ..) =>
+          (ExitCode(code), Exited(label, code))
+        @os_error.OsError(_, raw_code~, ..) =>
+          (SystemCode(raw_code), SystemError(label, raw_code))
+        other => (ActionError, ActionFailed(label, other))
+      }
+      outcome = Failed(reason)
+      if state.report is Some(report) {
+        report.stop_once(StepFailed({ view: state.plan.view, index, }), error~)
+      }
+      raise error
+    }
   }
   // A refresh group adds one cancellation boundary for work that would
   // otherwise run directly in the caller. Parallel and deadline scopes

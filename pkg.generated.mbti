@@ -167,6 +167,9 @@ pub(all) enum Progress {
   Finished(Outcome)
 }
 
+pub(all) struct Report(RunReport)
+pub impl Submit for Report
+
 type Request
 
 pub(all) enum Run {
@@ -187,10 +190,13 @@ pub fn RunInfo::view(Self) -> PlanView
 
 type RunReport
 pub fn RunReport::cause(Self) -> StopCause?
+pub fn RunReport::check(Self) -> Unit raise StageError
 pub fn RunReport::duration_ms(Self, NodeRef) -> Int64?
 pub fn RunReport::entries(Self) -> Array[(NodeRef, Outcome)]
+pub fn RunReport::failed(Self) -> Bool
 pub fn RunReport::id(Self) -> RunId
 pub fn RunReport::outcome(Self, NodeRef) -> Outcome?
+pub fn RunReport::succeeded(Self) -> Bool
 pub fn RunReport::view(Self) -> PlanView
 
 type Running[A]

@@ -16,8 +16,8 @@ pub impl Show for NodeId with fn output(self, logger) {
 }
 
 ///|
-/// The public part of a failure. The original error still propagates to
-/// the caller of run, but is never retained in the report.
+/// Public failure data for summaries and event records. The original
+/// exception is available separately through RunReport::check.
 #derive(Eq)
 pub(all) enum StepFailure {
   ExitCode(Int32)
@@ -97,6 +97,7 @@ struct RunReport {
   results : Array[Outcome]
   timers : Array[NodeTimer]
   mut stop : StopCause?
+  mut failure : StageError?
 }
 
 ///|
@@ -107,6 +108,7 @@ fn RunReport::new(view : PlanView) -> RunReport {
     results: Array::make(view.vertices.length(), Skipped),
     timers: Array::make(view.vertices.length(), Pending),
     stop: None,
+    failure: None,
   }
 }
 
@@ -169,9 +171,36 @@ pub fn RunReport::cause(self : RunReport) -> StopCause? {
 }
 
 ///|
-fn RunReport::stop_once(self : RunReport, cause : StopCause) -> Unit {
+/// True only for a successful submission. A cancelled submission has
+/// `cause() == Some(Interrupted)` and neither succeeded nor failed.
+pub fn RunReport::succeeded(self : RunReport) -> Bool {
+  self.stop is None
+}
+
+///|
+/// True for a command, action or deadline failure.
+pub fn RunReport::failed(self : RunReport) -> Bool {
+  self.failure is Some(_)
+}
+
+///|
+/// Rethrow the original stage error, including the cause of an ActionFailed.
+/// The error remains in the report. Cancellation propagates independently.
+pub fn RunReport::check(self : RunReport) -> Unit raise StageError {
+  if self.failure is Some(error) {
+    raise error
+  }
+}
+
+///|
+fn RunReport::stop_once(
+  self : RunReport,
+  cause : StopCause,
+  error? : StageError,
+) -> Unit {
   if self.stop is None {
     self.stop = Some(cause)
+    self.failure = error
   }
 }
 
@@ -195,7 +224,4 @@ fn RunReport::record(
 ) -> Unit {
   self.freeze(index)
   self.results[index] = outcome
-  if outcome is Failed(_) {
-    self.stop_once(StepFailed({ view: self.snapshot, index, }))
-  }
 }
