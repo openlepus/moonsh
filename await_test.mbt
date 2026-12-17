@@ -45,7 +45,7 @@ async test "awaiting work starts it, awaiting its handle only observes it" {
     let Spawn(task) = sh[plan]
     let Step(observer) = sh[task]
     assert_eq(observer.preview(), "Await [MoonBit]")
-    let @sh.Run = sh[observer + observer]
+    let @sh.Run = sh[observer + observer.refresh()]
     let Await(_) = sh[task]
     assert_eq(calls, 3)
   })

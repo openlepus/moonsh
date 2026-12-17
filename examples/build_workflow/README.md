@@ -102,3 +102,5 @@ moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published
 ```
 
 The [fixture](../../.github/scripts/build_workflow.mbtx) exercises commit selection, creates an archive, then introduces two failures separately. A wrong return type yields `Build library exited`. An incorrect test expectation yields `Unit tests exited`. Both produce a nonzero exit code without printing `Creating source archive`, the first action before the packaging command. The old ZIP remains byte-for-byte unchanged. Its presence alone cannot prove a successful build.
+
+The [inspection tests](inspection_wbtest.mbt) supply paths directly to `select_plan` and check that every `Source archive` node requires the selected test step. A second reference to the same archive retains that dependency. Adding `archive.refresh()` in parallel creates an independent, unguarded copy. The tests run both variants with counters to confirm one or two calls per submission without writing a ZIP.

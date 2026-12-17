@@ -8,7 +8,7 @@ pub(all) struct Input[T](async () -> T)
 pub type Plan = Input[Node]
 
 ///|
-enum Node {
+priv enum Expression {
   Command(String, String, @process.Cmd)
   Action(String, async () -> Unit)
   Serial(Array[Plan])
@@ -17,9 +17,60 @@ enum Node {
 }
 
 ///|
-/// Capture the finished node once, including any snapshot of child plans.
-fn plan(node : Node) -> Plan {
+struct Node {
+  id : NodeId
+  expr : Expression
+}
+
+///|
+/// Opaque construction identity. Comparable across views of the same plan.
+#derive(Eq, Hash)
+struct NodeId {
+  serial : UInt64
+}
+
+///|
+let next_id : Ref[UInt64] = Ref(0UL)
+
+///|
+fn new_id() -> NodeId {
+  next_id.val += 1
+  { serial: next_id.val, }
+}
+
+///|
+/// Allocate once at construction, never per occurrence or submission.
+fn plan(expr : Expression) -> Plan {
+  let node = Node::{ id: new_id(), expr, }
   Input(() => node)
+}
+
+///|
+/// Make an independent copy. Repeated references in this copy still share
+/// one identity. Commands, closures and captured resources are unchanged.
+pub fn Input::refresh(self : Plan) -> Plan {
+  let ids : Map[NodeId, NodeId] = Map([])
+  fn copy(p : Plan) -> Plan {
+    Input(() => {
+      let original = p()
+      let id = match ids.get(original.id) {
+        Some(id) => id
+        None => {
+          let id = new_id()
+          ids[original.id] = id
+          id
+        }
+      }
+      let expr = match original.expr {
+        Serial(children) => Serial(children.map(copy))
+        Parallel(children) => Parallel(children.map(copy))
+        Deadline(ms, child) => Deadline(ms, copy(child))
+        leaf => leaf
+      }
+      { id, expr, }
+    })
+  }
+  copy(self)
 }
 
 ///|
@@ -61,37 +112,4 @@ pub fn[A] action(label : String, f : async (A) -> Unit, input : A) -> Plan {
 pub fn Input::within(self : Plan, ms : Int32) -> Plan raise {
   guard ms > 0 else { fail("Expected a positive timeout in milliseconds") }
   plan(Deadline(ms, self))
-}
-
-///|
-/// Preview the structure without running any command or native action.
-/// Labels and literal template text are public. Keep private data in interpolations.
-pub async fn Input::preview(self : Plan) -> String {
-  let lines = []
-  async fn render(plan : Plan, indent : String) -> Unit {
-    let node = plan()
-    match node {
-      Command(label, summary, _) => {
-        lines.push(indent + label)
-        for line in summary.split("\n") {
-          lines.push(indent + "  $ " + line.to_owned())
-        }
-      }
-      Action(label, _) => lines.push(indent + label + " [MoonBit]")
-      Serial(steps) | Parallel(steps) => {
-        lines.push(
-          indent + (if node is Serial(_) { "sequence" } else { "parallel" }),
-        )
-        for step in steps {
-          render(step, indent + "  ")
-        }
-      }
-      Deadline(ms, child) => {
-        lines.push(indent + "within \{ms} ms")
-        render(child, indent + "  ")
-      }
-    }
-  }
-  render(self, "")
-  lines.join("\n")
 }

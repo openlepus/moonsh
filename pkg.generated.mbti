@@ -27,6 +27,15 @@ pub suberror OutputTooLarge {
   OutputTooLarge(Int32)
 }
 
+pub suberror PlanError {
+  Cycle(Array[String])
+  ScopeConflict(String)
+  MissingNode(String)
+  CompositePlan
+  ForeignView
+}
+pub impl Show for PlanError
+
 pub suberror ScopeClosed
 
 pub suberror StageError {
@@ -58,7 +67,9 @@ pub fn[R : PartResult] Context::write_string(Self, String, args_loc~ : ArgsLoc) 
 pub fn[A : ShellArg, R : PartResult] Context::write_string_interpolation(Self, A, args_loc~ : ArgsLoc) -> R raise
 
 pub(all) struct Input[T](async () -> T)
+pub async fn Input::inspect(Self[Node]) -> PlanView
 pub async fn Input::preview(Self[Node]) -> String
+pub fn Input::refresh(Self[Node]) -> Self[Node]
 pub async fn Input::run(Self[Node], jobs? : Int32) -> Unit
 #as_free_fn(wait)
 pub async fn[A] Input::wait(Self[Running[A]]) -> A
@@ -78,7 +89,38 @@ pub impl Mode for Line
 type Node
 pub impl Lift for Node
 
+#derive(Eq, Hash)
+type NodeId
+
+type NodeRef
+pub fn NodeRef::id(Self) -> NodeId
+pub fn NodeRef::label(Self) -> String
+pub fn NodeRef::occurrences(Self) -> Array[Occurrence]
+pub fn NodeRef::predecessors(Self) -> Array[Self]
+pub fn NodeRef::requires(Self, Self) -> Bool raise
+
+type Occurrence
+pub fn Occurrence::children(Self) -> Array[Self]
+pub fn Occurrence::kind(Self) -> OccurrenceKind
+pub fn Occurrence::node(Self) -> NodeRef?
+pub fn Occurrence::path(Self) -> Array[Int32]
+
+#derive(Eq)
+pub(all) enum OccurrenceKind {
+  Command
+  Action
+  Sequence
+  Parallel
+  Deadline(Int32)
+}
+
 type Part
+
+type PlanView
+pub fn PlanView::find(Self, String) -> Array[NodeRef]
+pub async fn PlanView::node(Self, Input[Node]) -> NodeRef
+pub fn PlanView::nodes(Self) -> Array[NodeRef]
+pub fn PlanView::root(Self) -> Occurrence
 
 type Request
 

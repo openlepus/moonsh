@@ -183,7 +183,8 @@ async test "dynamic children snapshot their inputs and share the plan job budget
   @sh.script(
     sh => {
       let Step(one) = sh[visit]
-      let children = [one & one, one & one]
+      let pair = one & one.refresh()
+      let children = [pair, pair.refresh()]
       let plan = @sh.par(children)
       children.clear()
       let @sh.Run = sh[plan]
