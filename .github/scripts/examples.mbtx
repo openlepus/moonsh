@@ -51,11 +51,7 @@ async fn main {
   let en = @fs.read_text("README.mbt.md")
   let zh = @fs.read_text("README.zh-CN.md")
   let root = paired_examples(en, zh, ".")
-  for
-    (dir, signature) in [
-      ("cmd/verify_backup", "fn restore_check("),
-      ("cmd/incident_report", "async fn incident_report("),
-    ] {
+  for (dir, signature) in [("examples/build_workflow", "fn select_plan(")] {
     guard en.contains("/\{dir}/README.md)") &&
       zh.contains("/\{dir}/README.zh-CN.md)") else {
       fail("Link to both translations of \{dir} from the root guides")
@@ -78,6 +74,6 @@ async fn main {
     guard matched else { fail("Update the guides in \{dir} from \{path}") }
   }
   println(
-    "Verified \{root.length()} quick start blocks and both bilingual example guides",
+    "Verified \{root.length()} quick start blocks and bilingual example guides",
   )
 }
