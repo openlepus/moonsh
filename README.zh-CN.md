@@ -22,14 +22,20 @@
 fn process_data(
   load : @sh.Plan,
   statistics : @sh.Plan,
-  index : @sh.Plan,
+  index : @sh.Plan?,
   publish : @sh.Plan,
 ) -> @sh.Plan {
-  load + (statistics & index) + publish
+  let analyze = match index {
+    Some(step) => statistics & step
+    None => statistics
+  }
+  load + analyze + publish
 }
 ```
 
-每个参数都可以是单个任务或完整的子计划。[组合示例](examples/composition/README.md)展示了如何混合调度命令和函数。下面以软件构建为例，展示同一套机制在实际工作流中的用法。
+构造计划时传入 `Some(index)` 或 `None`。选择 `None` 时，依赖图中不会出现索引任务。执行前可用 `plan.inspect()` 检查所选任务的依赖，或用 `plan.render(Tree)` 预览任务树。闭包内部的运行时分支对计划检查不可见。
+
+[组合示例](examples/composition/README.md)展示了如何混合调度命令和函数。下面以软件构建为例，展示同一套机制在实际工作流中的用法。
 
 ![同一计划执行两次。第一次成功生成 ZIP，第二次单元测试返回退出码 2，打包步骤被跳过。](assets/workflow.gif)
 
@@ -80,9 +86,10 @@ flowchart LR
 using @sh {type Step, type Line}
 
 ///|
-fn write_manifest(rev : String) -> async () -> Unit {
+fn write_manifest(rev : String) -> (async () -> Unit) raise {
+  guard !rev.is_empty() else { fail("Missing revision") }
+  let out = "_build/\{rev}"
   () => {
-    let out = "_build/\{rev}"
     let files = @fs.readdir("\{out}/publish", sort=true)
     let info : Json = { "commit": Json(rev), "files": Json(files) }
     @fs.write_text("\{out}/manifest.json", info.stringify())
@@ -107,7 +114,7 @@ fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
 async fn build(sh : @sh.Shell) -> Unit {
   let Line(rev) = sh <+ "git rev-parse --short HEAD"
   let plan = pipeline(sh, rev).within(120_000)
-  println(plan.inspect().to_mermaid())
+  println(plan.render(Mermaid))
   let @sh.Run = sh[plan]
 }
 
@@ -117,7 +124,7 @@ async fn main {
 }
 ```
 
-`Step` 将命令或函数定义为待调度的任务。`write_manifest(rev)` 捕获提交哈希，返回一个无参异步闭包。调度器在打包成功后才执行该闭包，读取产物列表并写入清单。
+`Step` 将命令或函数定义为待调度的任务。`write_manifest(rev)` 在构造计划时校验提交哈希并计算输出路径。返回的闭包在打包成功后才读取产物列表并写入清单。
 
 `Line` 立即执行 Git 命令并读取提交哈希。脚本导出 Mermaid 依赖图后，`Run` 启动计划并等待完成。最多同时运行两个任务，整个计划限时 120 秒。测试失败时，脚本跳过打包和清单生成，以非零状态退出。
 
@@ -191,6 +198,7 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 | `plan.run(on_report=show_results)` | 清理结束后调用一次 `show_results(report : @sh.RunReport)`。执行失败时也会交付报告，原有错误继续向上传播。 |
 | `report.entries()`、`report.outcome(node)` | 按执行节点列出结果，或按预览中的节点查询。未选入计划的任务没有记录。 |
 | `report.id()`、`report.view()`、`report.cause()` | 获取本次执行的标识和依赖图，定位失败节点、超时范围或外部中断。 |
+| `plan.render(Tree)`、`plan.render(Mermaid)`、`plan.render(Dot)` | 返回任务树或依赖图源码，不执行任务，也不打印结果。 |
 | `plan.preview()`、`plan.inspect()` | 在执行前查看任务树或取得已校验的依赖图。 |
 | `view.node(step)`、`view.find(label)` | 按任务标识查找单个节点，或按标签查找所有匹配的独立节点。 |
 | `node.predecessors()`、`node.requires(other)` | 列出直接前置节点，或判断是否存在直接或间接依赖。 |
@@ -205,7 +213,7 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 
 - [使用 `Spawn` 和 `Await` 调度命令与函数](https://github.com/openlepus/moonsh/blob/main/examples/composition/README.md)
 - [共享任务或通过 `refresh()` 创建独立副本](https://github.com/openlepus/moonsh/blob/main/examples/sharing/README.md)
-- [检查依赖并导出 Mermaid 或 Graphviz DOT](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md)
+- [预览、导出或执行同一计划](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md)
 - [按 Git 变更选择检查项并验证源码包](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
 
 [已知问题](https://github.com/openlepus/moonsh/blob/main/docs/known-issues.md) · [设计与参考资料（英文）](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [贡献指南](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)

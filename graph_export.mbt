@@ -1,4 +1,22 @@
 ///|
+/// A task tree preserves occurrences. Graph formats show each node once.
+pub(all) enum PlanFormat {
+  Tree
+  Mermaid
+  Dot
+}
+
+///|
+/// Validate a plan and return text without executing tasks or writing output.
+pub async fn Input::render(self : Plan, format : PlanFormat) -> String {
+  match format {
+    Tree => self.preview()
+    Mermaid => self.inspect().to_mermaid()
+    Dot => self.inspect().to_dot()
+  }
+}
+
+///|
 /// Export a Mermaid flowchart without Markdown fences. Only public labels
 /// and the immediate dependencies between execution nodes are included.
 pub fn PlanView::to_mermaid(self : PlanView) -> String {
@@ -29,7 +47,7 @@ fn PlanView::diagram(self : PlanView, format : DiagramFormat) -> String {
   }
   let lines = match format {
     Mermaid => ["flowchart LR"]
-    Dot => ["digraph build {", "  rankdir=LR", "  node [shape=box]"]
+    Dot => ["digraph plan {", "  rankdir=LR", "  node [shape=box]"]
   }
   let used = Set([])
   for node in nodes {

@@ -4,11 +4,26 @@ async test "the README data plan publishes after both consumers finish" {
   fn task(name : String) -> @sh.Plan {
     @sh.task(name, () => order.push(name))
   }
-  process_data(task("load"), task("stats"), task("index"), task("publish")).run()
+  let load = task("load")
+  let stats = task("stats")
+  let index = task("index")
+  let publish = task("publish")
+  let full = process_data(load, stats, Some(index), publish)
+  let compact = process_data(load, stats, None, publish)
+  let view = full.inspect()
+  assert_true(view.node(publish).requires(view.node(index)))
+  assert_false(view.node(stats).requires(view.node(index)))
+  assert_true(compact.inspect().find("index").is_empty())
+  assert_false(compact.render(Mermaid).contains("index"))
+  assert_true(order.is_empty())
+  full.run()
   assert_true(
     order is ["load", "stats", "index", "publish"] ||
     order is ["load", "index", "stats", "publish"],
   )
+  order.clear()
+  compact.run()
+  assert_eq(order, ["load", "stats", "publish"])
 }
 
 ///|

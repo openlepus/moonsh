@@ -72,6 +72,7 @@ pub(all) struct Input[T](async () -> T)
 pub async fn Input::inspect(Self[Node]) -> PlanView
 pub async fn Input::preview(Self[Node]) -> String
 pub fn Input::refresh(Self[Node]) -> Self[Node]
+pub async fn Input::render(Self[Node], PlanFormat) -> String
 pub async fn Input::run(Self[Node], jobs? : Int32, on_progress? : (NodeRef, Progress) -> Unit, on_report? : (RunReport) -> Unit) -> Unit
 #as_free_fn(wait)
 pub async fn[A] Input::wait(Self[Running[A]]) -> A
@@ -126,6 +127,12 @@ pub(all) enum Outcome {
 pub impl Show for Outcome
 
 type Part
+
+pub(all) enum PlanFormat {
+  Tree
+  Mermaid
+  Dot
+}
 
 type PlanView
 pub fn PlanView::find(Self, String) -> Array[NodeRef]

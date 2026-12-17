@@ -22,14 +22,20 @@ A plan is a value. A function can take plans as arguments, combine them and retu
 fn process_data(
   load : @sh.Plan,
   statistics : @sh.Plan,
-  index : @sh.Plan,
+  index : @sh.Plan?,
   publish : @sh.Plan,
 ) -> @sh.Plan {
-  load + (statistics & index) + publish
+  let analyze = match index {
+    Some(step) => statistics & step
+    None => statistics
+  }
+  load + analyze + publish
 }
 ```
 
-The same operators work with individual tasks or entire subplans. The [composition example](examples/composition/README.md) mixes commands with functions. The following build workflow illustrates one application.
+Choose `Some(index)` or `None` when constructing the plan. With `None`, the index task is absent from the graph. Use `plan.inspect()` to check the selected dependencies or `plan.render(Tree)` to preview the tasks before running them. A branch inside a deferred closure is opaque to inspection.
+
+The [composition example](examples/composition/README.md) mixes commands with functions. The following build workflow illustrates one application.
 
 ![Two runs of the same plan. The first creates a ZIP. In the second, tests fail with exit code 2 and packaging is skipped.](assets/workflow.gif)
 
@@ -80,9 +86,10 @@ flowchart LR
 using @sh {type Step, type Line}
 
 ///|
-fn write_manifest(rev : String) -> async () -> Unit {
+fn write_manifest(rev : String) -> (async () -> Unit) raise {
+  guard !rev.is_empty() else { fail("Missing revision") }
+  let out = "_build/\{rev}"
   () => {
-    let out = "_build/\{rev}"
     let files = @fs.readdir("\{out}/publish", sort=true)
     let info : Json = { "commit": Json(rev), "files": Json(files) }
     @fs.write_text("\{out}/manifest.json", info.stringify())
@@ -107,7 +114,7 @@ fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
 async fn build(sh : @sh.Shell) -> Unit {
   let Line(rev) = sh <+ "git rev-parse --short HEAD"
   let plan = pipeline(sh, rev).within(120_000)
-  println(plan.inspect().to_mermaid())
+  println(plan.render(Mermaid))
   let @sh.Run = sh[plan]
 }
 
@@ -117,7 +124,7 @@ async fn main {
 }
 ```
 
-`Step` defines a command or function for later execution. `write_manifest(rev)` captures the commit hash and returns a zero-argument async closure. The scheduler runs the closure only after packaging succeeds.
+`Step` defines a command or function for later execution. `write_manifest(rev)` checks the revision and computes the output path when constructing the plan. Its returned closure reads the directory and writes the manifest only after packaging succeeds.
 
 `Line` runs Git immediately and captures the commit hash. The script exports the graph as Mermaid, then `Run` executes the plan with a limit of two concurrent tasks and a 120-second timeout. If tests fail, the script skips packaging and manifest generation and exits with a nonzero status.
 
@@ -191,6 +198,7 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `plan.run(on_report=show_results)` | Call `show_results(report : @sh.RunReport)` once after cleanup, including on failure. Execution errors still propagate. |
 | `report.entries()`, `report.outcome(node)` | Read one outcome per distinct node or look up a node from the preview. An unselected node has no entry. |
 | `report.id()`, `report.view()`, `report.cause()` | Identify the run, inspect its graph and locate a failure, expired deadline or external interruption. |
+| `plan.render(Tree)`, `plan.render(Mermaid)`, `plan.render(Dot)` | Return a task tree or diagram source without starting tasks or printing output. |
 | `plan.preview()`, `plan.inspect()` | Preview the task tree or inspect the validated graph before execution. |
 | `view.node(step)`, `view.find(label)` | Resolve one step by identity or find all distinct nodes with a public label. |
 | `node.predecessors()`, `node.requires(other)` | List direct prerequisites or test for a direct or transitive dependency. |
@@ -205,7 +213,7 @@ The [run report](https://github.com/openlepus/moonsh/blob/main/docs/design.md#ru
 
 - [Schedule commands and functions with `Spawn` and `Await`](https://github.com/openlepus/moonsh/blob/main/examples/composition/README.md)
 - [Share a step or create an independent copy with `refresh()`](https://github.com/openlepus/moonsh/blob/main/examples/sharing/README.md)
-- [Inspect dependencies and export Mermaid or Graphviz DOT](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md)
+- [Preview, export or execute the same plan](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md)
 - [Select checks by Git commit and verify the source archive](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
 
 [Known issues](https://github.com/openlepus/moonsh/blob/main/docs/known-issues.md) · [Design limits and references](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [Contributing](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)

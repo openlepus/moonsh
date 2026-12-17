@@ -90,6 +90,10 @@ async fn main {
   )
   assert_true(example("inspection", "tree").contains("parallel"))
   assert_true(example("inspection", "dot").contains("n1 -> n3"))
+  let started = example("inspection", "run").trim().split("\n").to_array()
+  assert_eq(started.length(), 5)
+  assert_eq(started[4].to_owned(), "Join")
+  assert_eq(started.filter(s => s == "Shared").length(), 1)
   let diagram = "```mermaid\n" +
     example("inspection", "mermaid").trim_end().to_owned()
   for
