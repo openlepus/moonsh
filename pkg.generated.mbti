@@ -157,9 +157,11 @@ pub(all) enum PlanFormat {
 }
 
 type PlanView
+pub async fn PlanView::contains(Self, Input[Node]) -> Bool
 pub fn PlanView::find(Self, String) -> Array[NodeRef]
 pub async fn PlanView::node(Self, Input[Node]) -> NodeRef
 pub fn PlanView::nodes(Self) -> Array[NodeRef]
+pub async fn PlanView::requires(Self, Input[Node], Input[Node]) -> Bool
 pub fn PlanView::root(Self) -> Occurrence
 pub fn PlanView::to_dot(Self) -> String
 pub fn PlanView::to_mermaid(Self) -> String

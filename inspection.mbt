@@ -81,9 +81,7 @@ pub async fn Input::validate(self : Plan) -> Unit {
 /// Check whether this plan selects a leaf by identity. An omitted leaf
 /// returns false. A group or deadline wrapper raises CompositePlan.
 pub async fn Input::contains(self : Plan, step : Plan) -> Bool {
-  let view = self.inspect()
-  let (id, _) = step.resolve_leaf()
-  view.index.contains(id)
+  self.inspect().contains(step)
 }
 
 ///|
@@ -97,9 +95,9 @@ pub async fn Input::contains(self : Plan, step : Plan) -> Bool {
 ///   let verify = @sh.task("Verify", () => ())
 ///   let publish = @sh.task("Publish", () => ())
 ///   let plan = read + verify + publish
-///   plan.validate()
-///   assert_true(plan.contains(verify))
-///   assert_true(plan.requires(publish, read))
+///   let view = plan.inspect()
+///   assert_true(view.contains(verify))
+///   assert_true(view.requires(publish, read))
 /// }
 /// ```
 pub async fn Input::requires(
@@ -107,8 +105,26 @@ pub async fn Input::requires(
   target : Plan,
   prerequisite : Plan,
 ) -> Bool {
-  let view = self.inspect()
-  view.node(target).requires(view.node(prerequisite))
+  self.inspect().requires(target, prerequisite)
+}
+
+///|
+/// Resolve only the leaf argument and look up its identity in this snapshot.
+/// An absent leaf returns false. Groups and deadlines raise CompositePlan.
+pub async fn PlanView::contains(self : PlanView, step : Plan) -> Bool {
+  let (id, _) = step.resolve_leaf()
+  self.index.contains(id)
+}
+
+///|
+/// Test strict, transitive precedence in this snapshot. Both arguments
+/// must be selected leaves, as for node().
+pub async fn PlanView::requires(
+  self : PlanView,
+  target : Plan,
+  prerequisite : Plan,
+) -> Bool {
+  self.node(target).requires(self.node(prerequisite))
 }
 
 ///|

@@ -114,7 +114,7 @@ assert_true(view.node(tests).requires(view.node(compile)))
 
 Compare this with `(compile & schema) + (tests & docs)`. That expression explicitly makes documentation wait for compilation. Both plans require the schema before tests. Each answer depends on the selected composition.
 
-**Direct queries and snapshots.** Use the original leaves to check a dependency, for example `pipeline.requires(docs, schema)`. Each async query validates the whole plan once. Use one inspection snapshot when several answers must describe the same resolution of a dynamic input. Independent inspections and later submissions can resolve the input again.
+**Direct queries and snapshots.** For one question, use a direct query such as `pipeline.requires(docs, schema)`. It validates the whole plan. For several questions, inspect once and call `view.contains(docs)` and `view.requires(docs, schema)`. Both use the same validated graph. They resolve only their leaf arguments, so a hand-written input that constructs a fresh leaf on every call cannot match its earlier identity. A later submission resolves the plan independently.
 
 | Direct query | Semantics |
 | --- | --- |
@@ -127,6 +127,7 @@ Groups and deadline wrappers are valid receivers. Passing one as a leaf argument
 | API | Contract |
 | --- | --- |
 | `pipeline.inspect()` | Validate the plan and return a read-only view. Keep the plan executable. |
+| `view.contains(step)`, `view.requires(target, prerequisite)` | Use the same identity, precedence and errors as direct queries on the plan. |
 | `view.root()` | Walk the occurrence tree in source order. Expose kinds, public labels, ordered children, deadlines and a node reference for each leaf. |
 | `view.nodes()`, `view.node(p)` | List distinct nodes or resolve a leaf by construction identity. Diagnose an absent or composite plan. |
 | `view.find(label)` | Return all distinct nodes with the label, including independent copies. An absent label yields an empty collection. |
