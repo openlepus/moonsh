@@ -13,6 +13,28 @@ English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.z
 
 [Build example](#example-build-pipeline) · [Quick start](#quick-start) · [Pattern matching](#pattern-matching) · [Operators and arguments](#operators-and-arguments) · [Execution controls](#execution-controls)
 
+![Two runs of the same plan. The first creates a ZIP. In the second, tests fail with exit code 2 and packaging is skipped.](assets/workflow.gif)
+
+The [workflow example](examples/build_workflow/README.md#did-this-run-produce-the-archive) runs three independent checks with two job slots. Compilation starts as soon as one slot opens. Each timer stops when its task finishes. The first run produces a ZIP. In the second, a failed test blocks packaging.
+
+In the recording, **`workflow` is a temporary Bash alias** for `moon run examples/build_workflow -- "$project"`. The [setup instructions](examples/build_workflow/README.md#preview-and-run) create a disposable copy of the sample in `$project`. The optional `--demo` flag adds delays to make scheduling visible.
+
+<details>
+<summary>Preview the tree, draw the graph and stream progress to CI</summary>
+
+Run from the repository root. The example emits DOT without executing any tasks. Graphviz renders the image and Kitty displays it.
+
+```sh
+moon run examples/build_workflow -- examples/build_workflow/sample package --dot \
+  | dot -Tpng | kitten icat
+```
+
+![Kitty shows the plan tree, its Graphviz diagram and plain progress lines for CI.](assets/workflow-modes.gif)
+
+To save a file, replace `dot -Tpng | kitten icat` with `dot -Tpng -o plan.png`. The [example CLI](examples/build_workflow/README.md#select-output-for-a-terminal-or-a-script) previews a tree by default. With `--run`, it updates that tree in a terminal and emits plain `[n/N]` events in CI. Use `--progress=plain` to request plain text or `--no-progress` to keep only child output and the final report.
+
+</details>
+
 ## Example build pipeline
 
 Tests and API documentation share one build step. Tests also require a successful formatting check. Once both branches succeed, `moon package` creates the source ZIP. A MoonBit closure then records the Git commit hash and artifact filenames in `manifest.json`.
@@ -144,6 +166,10 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `@sh.context()`, `ctx["Build"] <+ "moon build"` | Construct a command or plan in a synchronous helper. |
 | `sh.at(dir)`, `sh.env(vars)`, `sh.accept([0, 1])` | Derive a working directory, environment or set of accepted exit codes. Only zero succeeds by default. |
 | `plan.within(ms)`, `plan.run(jobs=2)` | Set a timeout including queue time or execute a plan directly. Each submission has its own job limit, which defaults to two. |
+| `plan.run(on_progress=show_progress)` | Receive `(node, Started)` and `(node, Finished(outcome))` as each distinct step runs. Skipped steps emit no events. |
+| `plan.run(on_report=show_results)` | Call `show_results(report : @sh.RunReport)` once after cleanup, including on failure. Execution errors still propagate. |
+| `report.entries()`, `report.outcome(node)` | Read one outcome per distinct node or look up a node from the preview. An unselected node has no entry. |
+| `report.id()`, `report.view()`, `report.cause()` | Identify the run, inspect its graph and locate a failure, expired deadline or external interruption. |
 | `plan.preview()`, `plan.inspect()` | Preview the task tree or inspect the validated graph before execution. |
 | `view.node(step)`, `view.find(label)` | Resolve one step by identity or find all distinct nodes with a public label. |
 | `node.predecessors()`, `node.requires(other)` | List direct prerequisites or test for a direct or transitive dependency. |
@@ -151,6 +177,8 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `@sh.capture(cmd, max_bytes=65536)`, `@sh.ok(cmd)` | Capture UTF-8 output or test the exit status. Exceeding the capture limit raises `OutputTooLarge`. Launch errors propagate. |
 
 For a [packaging rule](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan), label each packaging step `Source ZIP` and obtain `let view = plan.inspect()`. Require at least one match from `view.find("Source ZIP")`. Check `output.requires(view.node(tests))` for every match, including independent copies.
+
+The [run report](https://github.com/openlepus/moonsh/blob/main/docs/design.md#run-reports) distinguishes `Succeeded`, `Failed(reason)`, `Cancelled` (interrupted after starting) and `Skipped` (selected but never started). For example, a failed test can leave an earlier ZIP on disk. The archive step's outcome tells you whether it ran in this submission.
 
 ## More examples
 

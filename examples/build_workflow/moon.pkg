@@ -1,12 +1,15 @@
 import {
   "openlepus/moonsh" @sh,
+  "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
   "moonbitlang/core/async/stdio",
+  "moonbitlang/core/bench",
   "moonbitlang/core/env",
+  "moonbitlang/core/string",
 }
 
 import {
-  "moonbitlang/core/async",
   "moonbitlang/core/test",
 } for "wbtest"
 

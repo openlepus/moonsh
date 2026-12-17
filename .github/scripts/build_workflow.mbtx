@@ -22,11 +22,35 @@ async fn commit(project : String, message : String) -> Unit {
 }
 
 ///|
+/// Give the example a real, fixed-size PTY even on a CI runner. script -c
+/// uses a shell, so pass all argument values through quoted variables.
+async fn in_terminal(args : Array[String]) -> @process.ProcessResult {
+  let vars = { "SHELL": "/bin/sh", "TERM": "xterm-256color" }
+  let words = []
+  for i, arg in args {
+    let key = "MOONSH_ARG_\{i}"
+    vars[key] = arg
+    words.push("\"$\{key}\"")
+  }
+  let command = "stty rows 24 cols 90 && exec env -u CI moon " + words.join(" ")
+  @process.run(
+    "script",
+    ["-q", "-e", "-c", command, "/dev/null"],
+    extra_env=vars,
+    stdin=Empty,
+    stdout=Collect,
+    stderr=DuplicateStdout,
+    accepted_exit_code=_ => true,
+  )
+}
+
+///|
 /// Run the same executable package as a developer in the checkout.
 async fn workflow(
   project : String,
   mode : String,
-  run~ : Bool = true,
+  flags~ : Array[String] = ["--run"],
+  terminal~ : Bool = false,
   expected_error? : String,
 ) -> String {
   let args = ["run", "--deny-warn"]
@@ -35,17 +59,16 @@ async fn workflow(
     args.push("--enable-coverage")
   }
   args.append(["examples/build_workflow", "--", project, mode])
-  if run {
-    args.push("--run")
+  args.append(flags)
+  let result = if terminal {
+    in_terminal(args)
+  } else {
+    @process.run("moon", args, stdout=Collect, stderr=DuplicateStdout, accepted_exit_code=_ => {
+      true
+    })
   }
-  let result = @process.run(
-    "moon",
-    args,
-    stdout=Collect,
-    stderr=DuplicateStdout,
-    accepted_exit_code=_ => true,
-  )
-  let log = result.stdout_text()
+  // Normalize PTY line endings before extracting coverage or checking output.
+  let log = result.stdout_text().replace_all(old="\r\n", new="\n")
   match expected_error {
     Some(label) => {
       guard result.exit_code != 0 && log.contains(label) else {
@@ -57,11 +80,54 @@ async fn workflow(
         fail("Failed \{mode} workflow\n\{log}")
       }
       if coverage {
+        guard log.split_once("----- BEGIN MOONBIT COVERAGE -----")
+          is Some((output, _)) else {
+          fail("Missing workflow coverage")
+        }
         @fs.write_text("_build/moonbit_coverage_workflow.txt", log, append=true)
+        return output.to_owned()
       }
     }
   }
   log
+}
+
+///|
+fn check_plain(log : String, progress~ : Bool = true) -> Unit raise {
+  assert_false(log.contains("\u001b") || log.contains("Plan\n"), msg=log)
+  assert_false(log.contains("Deadline 60000 ms"), msg=log)
+  assert_eq(log.contains(" · running"), progress, msg=log)
+  assert_eq(log.contains(" · succeeded"), progress, msg=log)
+  assert_eq(log.split("\n").count_if(line => line == "Run report"), 1, msg=log)
+}
+
+///|
+async fn check_terminal(project : String) -> Unit {
+  for flags in [["--run"], ["--run", "--progress=tree"]] {
+    let log = workflow(project, "ci", flags~, terminal=true)
+    // Each redraw moves up, returns to column zero, and erases the line.
+    assert_true(log.contains("A\r\u001b[K") && log.contains("├─"), msg=log)
+    assert_false(log.contains("Plan\n") || log.contains("passed: 1"))
+    guard log.split_once("Run report") is Some((live, report)) else {
+      fail("Missing terminal report\n\{log}")
+    }
+    assert_true(live.contains("running") && live.contains("00:"))
+    assert_false(report.contains("Run report") || report.contains("running"))
+    assert_true(report.contains("Unit tests") && report.contains("00:"))
+    assert_eq(
+      report.split("\n").count_if(line => line.contains("succeeded")),
+      4,
+    )
+  }
+  let plain = workflow(
+    project,
+    "ci",
+    flags=["--run", "--progress=plain"],
+    terminal=true,
+  )
+  check_plain(plain)
+  assert_true(plain.contains("[4/4] Unit tests · succeeded"))
+  assert_false(plain.contains("passed: 1"))
 }
 
 ///|
@@ -72,9 +138,15 @@ async fn check_selection(
 ) -> Unit {
   commit(project, message)
   let log = workflow(project, "changed")
-  assert_true(log.contains("Check guide link"))
-  assert_true(log.contains("Executing plan (jobs=2)"))
-  for label in ["Formatting", "Build library", "Unit tests", "passed: 1"] {
+  check_plain(log)
+  assert_true(log.contains("  Check guide link: succeeded"), msg=log)
+  if docs {
+    assert_true(log.contains("[1/1] Check guide link · succeeded"))
+    assert_true(log.contains("Run report\n  Check guide link: succeeded"))
+  } else {
+    assert_true(log.contains("  Unit tests: succeeded"))
+  }
+  for label in ["Formatting", "Build library", "Unit tests"] {
     assert_eq(log.contains(label), !docs, msg="\{message}\n\{log}")
   }
   assert_false(log.contains("Source archive"))
@@ -84,10 +156,14 @@ async fn check_selection(
 ///|
 async fn check_history(project : String, root : String) -> Unit {
   let unavailable = workflow(project, "changed", expected_error="git rev-parse")
-  assert_false(unavailable.contains("Executing plan"))
+  assert_false(
+    unavailable.contains(" · running") || unavailable.contains("Run report"),
+  )
   git(project, ["init", "-q", "-b", "example"])
   let no_head = workflow(project, "changed", expected_error="git diff-tree")
-  assert_false(no_head.contains("Executing plan"))
+  assert_false(
+    no_head.contains(" · running") || no_head.contains("Run report"),
+  )
   check_selection(project, "Initial commit with code")
   @fs.write_text(
     project + "/docs/usage.md",
@@ -95,6 +171,9 @@ async fn check_history(project : String, root : String) -> Unit {
     append=true,
   )
   check_selection(project, "Guide update", docs=true)
+  let docs = workflow(project, "changed", flags=["--dot"])
+  assert_true(docs.contains("Check guide link") && !docs.contains(" -> "))
+  assert_false(docs.contains("n1 [") || docs.contains("Run report"))
   @fs.write_text(project + "/lib.mbt", "// Keep the extension.\n", append=true)
   check_selection(project, "Source update")
   @fs.write_text(project + "/README.md", "\nSee the guide.\n", append=true)
@@ -125,8 +204,22 @@ async fn check_failures(project : String, archive : String) -> Unit {
     let path = project + "/" + file
     let original = @fs.read_text(path)
     @fs.write_text(path, original.replace(old~, new=replacement))
-    let log = workflow(project, "package", expected_error="\{label} exited")
-    assert_false(log.contains("Creating source archive"))
+    let quiet = label == "Build library"
+    let log = workflow(
+      project,
+      "package",
+      flags=if quiet { ["--run", "--no-progress"] } else { ["--run"] },
+      expected_error="\{label} exited",
+    )
+    check_plain(log, progress=!quiet)
+    assert_eq(log.contains(" · failed"), !quiet, msg=log)
+    assert_true(log.contains("  \{label}: failed (exit "), msg=log)
+    assert_true(log.contains("  Source archive: skipped"), msg=log)
+    assert_false(log.contains("Source archive · running"), msg=log)
+    assert_true(log.contains("Stopped by \{label}"), msg=log)
+    if !quiet {
+      assert_true(log.contains("widget-0.2.0.zip"), msg=log)
+    }
     assert_true(@fs.read_binary(archive) == previous)
     @fs.write_text(path, original)
     println("\{label} failed before packaging. Previous archive preserved.")
@@ -234,7 +327,8 @@ async fn main {
   }
   let archive = project + "/_build/publish/demo-release_name-0.1.0.zip"
   if @env.args() is [_, "--published"] {
-    workflow(project, "package") |> ignore
+    // Verify the published dependency without compiling the checkout's example.
+    @process.run("moon", ["package"], cwd=project) |> ignore
     @process.run("moon", [
       "run",
       "--deny-warn",
@@ -245,20 +339,62 @@ async fn main {
     |> ignore
     return
   }
-  let preview = workflow(project, "package", run=false)
-  assert_true(preview.contains("within 60000 ms"))
-  assert_true(preview.contains("parallel"))
-  assert_true(preview.contains("sequence"))
-  assert_false(preview.contains("Executing plan"))
+  let preview = workflow(project, "package", flags=[])
+  assert_true(
+    preview.has_prefix("Plan") && preview.contains("Deadline 60000 ms"),
+    msg=preview,
+  )
+  for
+    label in [
+      "Parallel", "Sequence", "├─", "└─", "Formatting", "Build library",
+      "Check guide link", "Unit tests", "Source archive",
+    ] {
+    assert_true(preview.contains(label), msg=preview)
+  }
+  assert_false(
+    preview.contains(" · running") || preview.contains("Run report"),
+  )
+  let dot = workflow(project, "package", flags=["--dot"])
+  assert_true(dot.has_prefix("digraph build {"), msg=dot)
+  assert_true(dot.trim_end().has_suffix("}"), msg=dot)
+  assert_true(dot.contains("Source archive") && dot.contains("n3 -> n4"))
+  assert_false(dot.contains("Run report"))
   assert_false(@fs.exists(project + "/_build"))
   check_history(project, root)
+  check_terminal(project)
+  let quiet = workflow(project, "ci", flags=["--run", "--no-progress"])
+  check_plain(quiet, progress=false)
+  assert_true(
+    quiet.contains("passed: 1") && quiet.contains("Unit tests: succeeded"),
+    msg=quiet,
+  )
   let quick = workflow(project, "quick")
+  check_plain(quick)
   assert_true(quick.contains("Formatting") && quick.contains("Build library"))
   assert_false(
     quick.contains("Check guide link") || quick.contains("Unit tests"),
   )
   let success = workflow(project, "package")
-  assert_true(success.contains("Creating source archive"))
+  check_plain(success)
+  assert_eq(
+    success
+    .split("\n")
+    .count_if(line => line == "[4/5] Source archive · running"),
+    1,
+    msg=success,
+  )
+  assert_true(success.contains("  Source archive: succeeded"), msg=success)
+  let raw = workflow(project, "package", flags=["--run", "--no-progress"])
+  check_plain(raw, progress=false)
+  assert_true(raw.contains("Creating source archive"))
+  let demo = workflow(project, "package", flags=["--run", "--demo"])
+  check_plain(demo)
+  assert_true(demo.contains("[5/5] Source archive · succeeded"))
+  assert_true(
+    success.contains("[5/5] Source archive · succeeded"),
+    msg=success,
+  )
+  @process.run("unzip", ["-tq", archive]) |> ignore
   check_failures(project, archive)
   check_readme(root, project)
 }

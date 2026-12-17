@@ -1,9 +1,36 @@
 ///|
 test "only an explicit --run enables execution" {
   let preview = ["build", "project", "ci"]
-  assert_eq(parse_args(preview), ("project", "ci", false))
-  assert_eq(parse_args([..preview, "--run"]), ("project", "ci", true))
-  for args in [["build"], [..preview, "--force"], [..preview, "--run", "--run"]] {
+  assert_true(parse_args(preview) is ("project", "ci", Preview))
+  assert_true(parse_args([..preview, "--dot"]) is (_, _, Dot))
+  assert_true(
+    parse_args([..preview, "--run", "--demo"]) is (_, _, Execute(Demo)),
+  )
+  assert_true(parse_args([..preview, "--no-progress"]) is (_, _, Preview))
+  assert_true(
+    parse_args([..preview, "--run"]) is ("project", "ci", Execute(Auto)),
+  )
+  for flags in [["--run", "--no-progress"], ["--no-progress", "--run"]] {
+    assert_true(parse_args([..preview, ..flags]) is (_, _, Execute(Off)))
+  }
+  assert_true(
+    parse_args([..preview, "--run", "--progress=plain"])
+    is (_, _, Execute(Plain)),
+  )
+  assert_true(
+    parse_args([..preview, "--progress=tree", "--run"]) is (_, _, Execute(Tree)),
+  )
+  for
+    args in [
+      ["build"],
+      [..preview, "--force"],
+      [..preview, "--demo"],
+      [..preview, "--run", "--run"],
+      [..preview, "--dot", "--run"],
+      [..preview, "--run", "--dot"],
+      [..preview, "--run", "--progress=plain", "--no-progress"],
+      [..preview, "--progress=tree"],
+    ] {
     let error = @test.expect_error(() => parse_args(args))
     assert_true(error is Failure(msg) && msg.contains("Usage:"))
   }
@@ -65,33 +92,27 @@ async test "the package plan shares two slots and tests only after all checks pa
 
 ///|
 async test "only a nonempty allowlist match skips tests" {
-  @sh.script(sh => {
-    let steps = stages(sh, "unused")
-    let invalid = @test.expect_error(() => select_plan(steps, "unknown", []))
-    assert_true(
-      invalid is Failure(msg) &&
-      msg.contains("Choose quick, ci, changed or package"),
-    )
-    let ci = select_plan(steps, "ci", []).preview()
-    let guide = steps.guide.preview()
-    for
-      paths in [
-        ["README.md"],
-        ["docs/usage.md"],
-        ["README.md", "docs/usage.md"],
-      ] {
-      assert_eq(select_plan(steps, "changed", paths).preview(), guide)
-    }
-    for
-      paths in [
-        [],
-        [""],
-        ["README.md", "src/lib.mbt"],
-        ["docs/file with spaces.md"],
-        ["README.md\ndocs/usage.md"],
-        ["docs/usage.md "],
-      ] {
-      assert_eq(select_plan(steps, "changed", paths).preview(), ci)
-    }
-  })
+  let steps = stages("unused")
+  let invalid = @test.expect_error(() => select_plan(steps, "unknown", []))
+  assert_true(
+    invalid is Failure(msg) &&
+    msg.contains("Choose quick, ci, changed or package"),
+  )
+  let ci = select_plan(steps, "ci", []).preview()
+  let guide = steps.guide.preview()
+  for
+    paths in [["README.md"], ["docs/usage.md"], ["README.md", "docs/usage.md"]] {
+    assert_eq(select_plan(steps, "changed", paths).preview(), guide)
+  }
+  for
+    paths in [
+      [],
+      [""],
+      ["README.md", "src/lib.mbt"],
+      ["docs/file with spaces.md"],
+      ["README.md\ndocs/usage.md"],
+      ["docs/usage.md "],
+    ] {
+    assert_eq(select_plan(steps, "changed", paths).preview(), ci)
+  }
 }

@@ -13,6 +13,28 @@
 
 [构建示例](#构建流水线示例) · [快速开始](#快速开始) · [模式匹配](#模式匹配) · [运算符与参数](#运算符与参数) · [执行控制](#执行控制)
 
+![同一计划执行两次。第一次成功生成 ZIP，第二次单元测试返回退出码 2，打包步骤被跳过。](assets/workflow.gif)
+
+[工作流示例](examples/build_workflow/README.md#did-this-run-produce-the-archive)以并发上限 2 调度 3 项独立检查。文档检查结束后，编译立即启动，格式检查仍在运行。各任务结束时，计时随之停止。第一次执行成功生成 ZIP，第二次因单元测试失败跳过打包。
+
+录屏中的 **`workflow` 是临时 Bash 别名**，展开为 `moon run examples/build_workflow -- "$project"`。`$project` 指向[准备步骤](examples/build_workflow/README.md#preview-and-run)创建的示例项目副本。可选的 `--demo` 为示例任务添加短暂延时，便于观察调度过程。
+
+<details>
+<summary>预览任务树、绘制依赖图与输出 CI 进度</summary>
+
+在仓库根目录执行以下命令。示例只输出 DOT，Graphviz 负责绘图，Kitty 负责显示。
+
+```sh
+moon run examples/build_workflow -- examples/build_workflow/sample package --dot \
+  | dot -Tpng | kitten icat
+```
+
+![Kitty 中的计划树、Graphviz 依赖图以及供 CI 使用的逐行进度。](assets/workflow-modes.gif)
+
+普通终端可将 `dot -Tpng | kitten icat` 换成 `dot -Tpng -o plan.png`，将图片保存到文件。[示例命令行](examples/build_workflow/README.md#select-output-for-a-terminal-or-a-script)默认预览任务树。加上 `--run` 后，交互终端原位刷新任务树，CI 逐行输出 `[n/N]` 进度。可用 `--progress=plain` 显式指定纯文本，或用 `--no-progress` 仅保留子进程输出与最终报告。
+
+</details>
+
 ## 构建流水线示例
 
 测试和 API 文档生成共享同一个编译任务，测试还依赖格式检查。两个分支均成功后，`moon package` 生成源码 ZIP 包，随后由 MoonBit 闭包将 Git 提交哈希和产物文件列表写入 `manifest.json`。
@@ -144,6 +166,10 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 | `@sh.context()`、`ctx["Build"] <+ "moon build"` | 在同步函数中构造命令或计划。 |
 | `sh.at(dir)`、`sh.env(vars)`、`sh.accept([0, 1])` | 为新命令设置工作目录、环境变量和允许的退出码。默认仅接受退出码 0。 |
 | `plan.within(ms)`、`plan.run(jobs=2)` | 设置包含排队时间的超时，或直接执行计划。每次提交独立限制并发数，默认为 2。 |
+| `plan.run(on_progress=show_progress)` | 每个实际执行的节点在开始和结束时分别通知 `(node, Started)` 和 `(node, Finished(outcome))`。跳过的节点不产生事件。 |
+| `plan.run(on_report=show_results)` | 清理结束后调用一次 `show_results(report : @sh.RunReport)`。执行失败时也会交付报告，原有错误继续向上传播。 |
+| `report.entries()`、`report.outcome(node)` | 按执行节点列出结果，或按预览中的节点查询。未选入计划的任务没有记录。 |
+| `report.id()`、`report.view()`、`report.cause()` | 获取本次执行的标识和依赖图，定位失败节点、超时范围或外部中断。 |
 | `plan.preview()`、`plan.inspect()` | 在执行前查看任务树或取得已校验的依赖图。 |
 | `view.node(step)`、`view.find(label)` | 按任务标识查找单个节点，或按标签查找所有匹配的独立节点。 |
 | `node.predecessors()`、`node.requires(other)` | 列出直接前置节点，或判断是否存在直接或间接依赖。 |
@@ -151,6 +177,8 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 | `@sh.capture(cmd, max_bytes=65536)`、`@sh.ok(cmd)` | 捕获 UTF-8 输出或判断退出码是否可接受。超过捕获上限时抛出 `OutputTooLarge`，启动失败时传播错误。 |
 
 [校验打包规则](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan)时，可将打包任务命名为 `Source ZIP`，通过 `let view = plan.inspect()` 获取依赖图。`view.find("Source ZIP")` 应至少匹配一个任务。对每个匹配项检查 `output.requires(view.node(tests))`，确保独立副本也依赖测试。
+
+[执行报告](https://github.com/openlepus/moonsh/blob/main/docs/design.md#run-reports)区分成功（`Succeeded`）、失败（`Failed(reason)`）、启动后被取消（`Cancelled`）和已选入计划但未启动（`Skipped`）。例如，测试失败后目录中可能仍有上次生成的 ZIP，可以通过打包节点的结果判断本次是否执行了打包。
 
 ## 更多示例
 
