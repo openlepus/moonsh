@@ -96,6 +96,7 @@ struct RunReport {
   snapshot : PlanView
   results : Array[Outcome]
   timers : Array[NodeTimer]
+  mut elapsed : Int64
   mut stop : StopCause?
   mut failure : StageError?
 }
@@ -107,6 +108,7 @@ fn RunReport::new(view : PlanView) -> RunReport {
     snapshot: view,
     results: Array::make(view.vertices.length(), Skipped),
     timers: Array::make(view.vertices.length(), Pending),
+    elapsed: 0L,
     stop: None,
     failure: None,
   }
@@ -202,8 +204,21 @@ fn NodeTimer::duration_ms(self : NodeTimer) -> Int64? {
 }
 
 ///|
-fn RunReport::elapsed_ms(self : RunReport, node : NodeRef) -> Int64? {
-  self.timer(node).elapsed_ms()
+/// Whole milliseconds from the start of reporter setup through execution
+/// and cleanup. Includes queue time and counts overlapping work once.
+/// Validation and final report callbacks fall outside this interval.
+///
+/// ```mbt check
+/// async test {
+///   @sh.script(sh => {
+///     let read = @sh.task("Read", () => ())
+///     let @sh.Report(report) = sh[read & read.refresh()]
+///     assert_true(report.elapsed_ms() >= 0L)
+///   })
+/// }
+/// ```
+pub fn RunReport::elapsed_ms(self : RunReport) -> Int64 {
+  self.elapsed
 }
 
 ///|

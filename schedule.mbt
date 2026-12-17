@@ -66,10 +66,24 @@ async fn Compiled::execute(
   on_progress? : (NodeRef, Progress) -> Unit,
   on_report? : (RunReport) -> Unit,
 ) -> Unit {
+  let timed = report.map(report => {
+    (RunInfo::{ report, jobs, opening: [], }, @bench.monotonic_clock_start())
+  })
   let mut observer = listener()
-  defer (if report is Some(result) {
-    if @async.is_being_cancelled() {
+  defer (if timed is Some((run, start)) {
+    let result = run.report
+    if @async.is_being_cancelled() || !run.opening.is_empty() {
       result.stop_once(Interrupted)
+    }
+    // Freeze before the first callback, including any listeners that opened
+    // before cancellation interrupted a composed reporter factory.
+    result.elapsed = elapsed_since(start)
+    if !run.opening.is_empty() {
+      for finish in run.opening {
+        finish(result)
+      }
+      run.opening.clear()
+      run.opening.shrink_to_fit()
     }
     if observer.on_report is Some(finish) {
       finish(result)
@@ -78,17 +92,8 @@ async fn Compiled::execute(
       deliver(result)
     }
   })
-  if reporter is Some(open_run) && report is Some(result) {
-    let opening = []
-    defer (if !opening.is_empty() {
-      result.stop_once(Interrupted)
-      for finish in opening {
-        finish(result)
-      }
-      opening.clear()
-      opening.shrink_to_fit()
-    })
-    observer = open_run({ report: result, jobs, opening, })
+  if reporter is Some(open_run) && timed is Some((run, _)) {
+    observer = open_run(run)
   }
   let progress = match (observer.on_progress, on_progress) {
     (Some(first), Some(second)) =>

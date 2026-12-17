@@ -60,6 +60,7 @@ Each direct query validates the whole plan. For several checks, use `let view = 
 | `plan.requires(archive, tests)` | Check whether packaging depends on tests, directly or transitively. Both tasks must be present. |
 | `report[archive]` | Look up the archive's `TaskResult?`. A selected task has an `outcome` and optional `duration_ms`. |
 | `report.entries()` | Iterate over `(node, result)` pairs in order of first appearance. A shared task appears once. |
+| `report.elapsed_ms()` | Read the total run time in milliseconds, including queue time and cleanup. Parallel work counts once. |
 | `report.check()` | Propagate the original task failure after reading the results. Returns normally on success. |
 
 In the [glossary example](https://github.com/openlepus/moonsh/blob/main/examples/selection/README.md), looking up an omitted task returns `None`. A selected task that never started has a `Skipped` result with no duration. A completed task can take zero milliseconds.

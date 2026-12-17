@@ -184,6 +184,12 @@ Cancellation is cooperative. A custom reporter receives its final report once it
 
 Parallel branches, deadlines and background refresh can put an action inside a nested task group. An action that requests cancellation of an enclosing group with `group.return_immediately()` should return immediately afterwards. The request can return to the action before cancellation reaches the nested group. Use `defer` for cleanup and raise a task error when a failure must block dependent work.
 
+### Run duration
+
+`report.elapsed_ms()` measures a single submission in whole milliseconds on a monotonic clock. Timing starts after validation, before reporter setup. It includes time waiting for dependencies and job slots, output handling, task cleanup and shutdown of reporter background activities. Overlapping tasks count once. An empty or fast run may take zero milliseconds.
+
+Moonsh freezes the value before the first final report callback, including when cancellation interrupts reporter setup. All listeners, the direct callback and the `Report` binding see the same value. Final report delivery is outside the interval. Waiting on a completed handle leaves the measurement unchanged. Each submission has its own clock, even when two runs of the same plan overlap. JSON Lines v1 continues to report individual task durations.
+
 ### Task duration
 
 The scheduler starts a monotonic timer at admission, after dependency and slot waits, and freezes it after invocation cleanup, before notifying listeners of completion. `run.elapsed_ms(node)` reads the active or frozen value. `report.duration_ms(node)` returns the same final value in whole milliseconds. A fast task can take zero milliseconds. A skipped or absent node returns `None`. All occurrences of a shared node use one measurement per run. A refreshed node has its own timer.

@@ -60,6 +60,7 @@ async fn build(sh : @sh.Shell) -> Unit {
 | `plan.requires(archive, tests)` | 检查打包是否直接或间接依赖测试。两个任务均须在计划中。 |
 | `report[archive]` | 返回 `TaskResult?`。已选入计划的任务包含结果 `outcome` 和可选耗时 `duration_ms`。 |
 | `report.entries()` | 按首次出现的顺序遍历 `(node, result)`。共享任务只出现一次。 |
+| `report.elapsed_ms()` | 读取本次运行的总耗时（毫秒），包括排队与清理时间。并行任务重叠的时间只计算一次。 |
 | `report.check()` | 读取结果后重新抛出原始任务错误，成功时直接返回。 |
 
 在[词表示例](https://github.com/openlepus/moonsh/blob/main/examples/selection/README.md)中，查询未选入计划的任务会返回 `None`。已选入但因前置任务失败而跳过的任务仍有记录，状态为 `Skipped`，耗时为空。已执行任务的耗时可以是 0 毫秒。
