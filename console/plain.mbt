@@ -4,40 +4,181 @@
 /// all writers have finished.
 priv struct Display {
   write : (String) -> Unit
+  output : async (@sh.OutputStream, String) -> Unit
+  lock : @async.Mutex
+  pending : Array[String]
+  mut writing : Bool
+  mut stdout_failed : Bool
+  mut stderr_failed : Bool
   mut active : Int32
+  mut overlap : Bool
   mut live : Bool
+  mut height : Int32
 }
 
 ///|
-fn Display::new(write : (String) -> Unit) -> Display {
-  { write, active: 0, live: false, }
+fn Display::new(
+  write : (String) -> Unit,
+  output? : async (@sh.OutputStream, String) -> Unit,
+) -> Display {
+  {
+    write,
+    output: output.unwrap_or((_, line) => write(line)),
+    lock: @async.Mutex(),
+    pending: [],
+    writing: false,
+    stdout_failed: false,
+    stderr_failed: false,
+    active: 0,
+    overlap: false,
+    live: false,
+    height: 0,
+  }
 }
 
 ///|
-let stdout : Display = Display::new(println)
+/// Native println uses stdio buffering when redirected. Streamed command
+/// lines use the file descriptor, so flush progress first in this case.
+#cfg(target="native")
+extern "C" fn flush_stdout() = "moonsh_console_flush_stdout"
 
 ///|
-/// Print append-only progress and a final report to stdout. The counter
+#cfg(not(target="native"))
+fn flush_stdout() -> Unit {
+  ()
+}
+
+///|
+let stdout : Display = Display::new(
+  line => {
+    println(line)
+    flush_stdout()
+  },
+  output=(stream, line) => {
+    let target = match stream {
+      Stdout => @stdio.stdout
+      Stderr => @stdio.stderr
+    }
+    target.text.write("\{line}\n")
+  },
+)
+
+///|
+/// Once runs overlap, keep their IDs and append-only mode until the
+/// last of those runs releases the display.
+fn Display::begin(self : Display, live~ : Bool) -> Unit {
+  if self.active == 0 {
+    self.stdout_failed = false
+    self.stderr_failed = false
+    self.overlap = false
+  } else {
+    self.overlap = true
+  }
+  self.active += 1
+  self.live = live && !self.overlap
+}
+
+///|
+/// Rewind only our own rows. The next log line can wrap naturally, leaving
+/// the cursor at the new origin for the next frame.
+fn Display::erase(self : Display) -> String {
+  guard self.height > 0 else { return "" }
+  let height = self.height
+  self.height = 0
+  // Clearing from the top left to the end of the display can push a
+  // full copy into tmux scrollback. Erase our rows individually instead.
+  "\u001b[1A\r\u001b[K".repeat(height)
+}
+
+///|
+/// An output write can suspend. Keep synchronous progress messages from
+/// splitting that line. Only progress and summaries can enter this queue.
+fn Display::line(self : Display, text : String) -> Unit {
+  if self.stdout_failed {
+    return
+  }
+  if self.writing {
+    self.pending.push(text)
+  } else {
+    (self.write)(self.erase() + text)
+  }
+}
+
+///|
+/// Cache sanitized labels once per run. Disambiguate even labels which
+/// differ only in terminal control characters.
+fn log_writer(
+  display : Display,
+  run : @sh.RunInfo,
+) -> async (@sh.NodeRef, @sh.Output) -> Unit noraise {
+  let labels : Map[@sh.NodeId, String] = Map([])
+  let seen : Set[String] = Set([])
+  let duplicates : Set[String] = Set([])
+  for node in run.view().nodes() {
+    let name = safe_label(node.label())
+    if !seen.insert_and_check(name) {
+      duplicates.insert(name)
+    }
+    labels[node.id()] = name
+  }
+  (node, part) => {
+    display.lock.acquire()
+    defer display.lock.release()
+    let stderr = part.stream is Stderr
+    guard !(if stderr { display.stderr_failed } else { display.stdout_failed }) else {
+      return
+    }
+    let label = labels[node.id()]
+    let id = if duplicates.contains(label) { " #\{node.id()}" } else { "" }
+    let source = if display.overlap { "\{run.id()} " } else { "" }
+    let channel = if stderr { " stderr" } else { "" }
+    let line = "[\{source}\{label}\{id}\{channel}] \{safe_label(part.text)}"
+    display.writing = true
+    defer {
+      display.writing = false
+      for message in display.pending {
+        display.line(message)
+      }
+      display.pending.clear()
+    }
+    (display.output)(part.stream, display.erase() + line) catch {
+      _ => {
+        display.live = false
+        if stderr {
+          display.stderr_failed = true
+          display.line("Moonsh could not write command stderr")
+        } else {
+          display.stdout_failed = true
+          eprintln("Moonsh could not write command stdout")
+        }
+      }
+    }
+  }
+}
+
+///|
+/// Print task-labelled stdout and stderr on their respective streams
+/// with append-only progress and a final report on stdout. The counter
 /// tracks completed invocations out of the plan's distinct execution nodes.
 /// Skipped nodes appear only in the final report.
 pub let plain : @sh.Reporter = run => stdout.plain(run)
 
 ///|
 fn Display::plain(self : Display, run : @sh.RunInfo) -> @sh.Listener {
-  self.active += 1
-  self.live = false
+  self.begin(live=false)
   let total = run.view().nodes().length()
   let mut finished = 0
   @sh.listener(
+    on_output=log_writer(self, run),
     on_progress=(node, event) => {
       if event is Finished(_) {
         finished += 1
       }
-      (self.write)(progress_line(run, node, event, finished, total))
+      self.line(progress_line(run, node, event, finished, total))
     },
     on_report=report => {
       self.active -= 1
-      (self.write)(report_text(report))
+      self.line(report_text(report))
     },
   )
 }

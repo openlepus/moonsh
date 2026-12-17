@@ -1,6 +1,6 @@
 # Console reporters
 
-Choose output when submitting a plan. The plan can run with either reporter or with no progress output. Both reporters write to stdout and leave child process output under the application's control.
+Choose a reporter when submitting a plan. Tree keeps recent command output under each task. Plain prints the full sequence of labelled lines. Both show progress and a final report.
 
 Import the two packages in `moon.pkg`.
 
@@ -13,13 +13,13 @@ import {
 pkgtype(kind: "executable")
 ```
 
-This `main.mbt` checks two files in a MoonBit module. Both commands are quiet on success.
+This `main.mbt` checks a module manifest and counts the bytes in its project guide.
 
 ```moonbit
 ///|
 async fn workflow(sh : @sh.Shell) -> Unit {
   let @sh.Step(manifest) = sh.stage("Module manifest") <+ "test -s moon.mod"
-  let @sh.Step(guide) = sh.stage("Project guide") <+ "test -s README.md"
+  let @sh.Step(guide) = sh.stage("Project guide") <+ "wc -c README.md"
   let @sh.Run = sh[manifest & guide]
 }
 
@@ -34,6 +34,7 @@ The script opens a fresh reporter for each plan submission. A possible log for t
 ```text
 [0/2] Module manifest · running
 [0/2] Project guide · running
+[Project guide] 852 README.md
 [1/2] Project guide · succeeded  00:00.003
 [2/2] Module manifest · succeeded  00:00.005
 Run report
@@ -46,15 +47,36 @@ Run report
 | Call | Output |
 | --- | --- |
 | `println(@console.preview(plan.inspect()))` | A static tree of public labels, sequential and parallel groups, and deadlines. No task starts. |
-| `plan.run(reporter=@console.plain)` | Append-only events with a finished/selected counter, followed by a summary in plan order. |
-| `plan.run(reporter=@console.tree)` | A live tree with status and elapsed time. The final frame is the run report. |
+| `plan.run(reporter=@console.plain)` | Append-only messages and progress with a finished/selected counter, followed by a summary in plan order. |
+| `plan.run(reporter=@console.tree)` | Recent messages appear beneath each task with its status and elapsed time. The final frame is the run report. |
 | `plan.run(on_report=r => println(@console.report_text(r)))` | Only the final summary, including when execution fails. |
 | `plan.run()` | No scheduler output. |
 
 A shared task can appear in several branches. It has one timer and counts once. Skipped tasks appear in the final report without a duration. Timers exclude queue time and freeze after cleanup. The scheduler propagates errors after delivering the report.
 
+## Follow command output
+
+**Tree** redraws a bounded view on stdout. Stderr lines carry a distinct `stderr` marker. Each task owns its output by identity, even when labels match. Only the first occurrence of a shared task shows its logs. No keyboard input is required.
+
+| Task state | Visible output when space permits |
+| --- | --- |
+| Running or cancelled | Latest three lines |
+| Succeeded | Total line count |
+| Failed | Latest ten lines |
+| Waiting, skipped or silent | No extra rows |
+
+The tree reserves space for the plan and stop reason. It prioritizes failure diagnostics, then running and cancelled tasks, then success counts. An ellipsis marks earlier lines or clipped text. A partial line counts once, including at EOF. The display retains a prefix of at most 512 estimated columns per line and clips it to the terminal width. Redrawing replaces previous text in place.
+
+**Plain** keeps a full transcript when selected from the start. For a task named `Compile`, stdout appears as `[Compile] ...` and stderr as `[Compile stderr] ...` on their respective streams. Repeated labels get a node ID. Overlapping runs add a run ID. Messages retain their order within each stream. The progress counter advances only when a task finishes.
+
+The reporters read inherited stdout and stderr through pipes. A program that buffers its output may need an explicit flush or an option for line buffering. Moonsh delivers complete lines as they arrive and any final fragment before reporting completion. Plain splits long lines into tagged segments of 8 KiB, allowing up to three additional bytes to complete a UTF-8 character. Invalid UTF-8 uses replacement characters. Terminal controls such as ESC and carriage return become spaces.
+
+Explicit captures, redirects and intermediate pipeline data keep their own destinations. A MoonBit function's own writes and any commands it runs independently bypass the reporter. Use a scheduled command step to label those logs. Submitting a plan without a log listener preserves native command I/O.
+
+**Child output may contain sensitive data.** Only run commands whose output you intend to share. Redirect sensitive streams explicitly. For machine consumption, send [structured events](https://github.com/openlepus/moonsh/tree/main/jsonl) to a separate destination.
+
 ## Keep terminal output readable
 
-Tree checks terminal capabilities and available space when a run opens. A redirected stream, a missing or dumb `TERM`, a failed Linux `test` or `stty` probe, or insufficient space selects Plain. A nonempty `CI` value other than `0` or `false` also selects Plain. Overlapping console reporters switch to append-only output to protect earlier reports. A subsequent run can use the live display again.
+Tree requires stdout and stderr on the same terminal. A redirected channel, a missing or dumb `TERM`, a failed Linux `test` or `stty` probe, or insufficient space selects Plain. A nonempty `CI` value other than `0` or `false` also selects Plain. Tree checks available space periodically. If the plan no longer fits or console reporters overlap, subsequent output switches to Plain without replaying earlier lines. A later run can use Tree again.
 
-Keep stdout free of unrelated writes during live updates. Route noisy commands to a file and replay it on failure, as in the [workflow example](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/main.mbt). Choose public task labels suitable for logs. For programmatic integration use [typed events and reports](https://github.com/openlepus/moonsh/blob/main/docs/design.md#run-reports).
+A sharp reduction in terminal size can move part of a frame into scrollback before the next size check. Tree leaves that history intact. Keep both streams free of unrelated writes during live updates. See the [workflow example](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md) for an interactive run and a CI log from the same plan.
