@@ -15,7 +15,9 @@ English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.z
 
 ![Two runs of the same plan. The first creates a ZIP. In the second, tests fail with exit code 2 and packaging is skipped.](assets/workflow.gif)
 
-The [workflow example](examples/build_workflow/README.md#did-this-run-produce-the-archive) runs three independent checks with two job slots. Watch compilation start as soon as one slot opens. Each timer stops when its task finishes. The first run produces a ZIP. In the second, a failed test blocks packaging. The Kitty recording uses `--demo` to add short delays to these example tasks.
+The [workflow example](examples/build_workflow/README.md#did-this-run-produce-the-archive) runs three independent checks with two job slots. Compilation starts as soon as one slot opens. Each timer stops when its task finishes. The first run produces a ZIP. In the second, a failed test blocks packaging.
+
+In the recording, **`workflow` is a temporary Bash alias** for `moon run examples/build_workflow -- "$project"`. The [setup instructions](examples/build_workflow/README.md#preview-and-run) create a disposable copy of the sample in `$project`. The optional `--demo` flag adds delays to make scheduling visible.
 
 <details>
 <summary>Preview the tree, draw the graph and stream progress to CI</summary>

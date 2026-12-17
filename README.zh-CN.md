@@ -15,7 +15,9 @@
 
 ![同一计划执行两次。第一次成功生成 ZIP，第二次单元测试返回退出码 2，打包步骤被跳过。](assets/workflow.gif)
 
-[工作流示例](examples/build_workflow/README.md#did-this-run-produce-the-archive)以并发上限 2 调度 3 项独立检查。文档检查结束后，编译立即启动，格式检查仍在运行。各任务结束时，计时随之停止。第一次执行成功生成 ZIP，第二次因单元测试失败跳过打包。Kitty 实录使用 `--demo` 为示例任务添加短暂延时，便于观察调度过程。
+[工作流示例](examples/build_workflow/README.md#did-this-run-produce-the-archive)以并发上限 2 调度 3 项独立检查。文档检查结束后，编译立即启动，格式检查仍在运行。各任务结束时，计时随之停止。第一次执行成功生成 ZIP，第二次因单元测试失败跳过打包。
+
+录屏中的 **`workflow` 是临时 Bash 别名**，展开为 `moon run examples/build_workflow -- "$project"`。`$project` 指向[准备步骤](examples/build_workflow/README.md#preview-and-run)创建的示例项目副本。可选的 `--demo` 为示例任务添加短暂延时，便于观察调度过程。
 
 <details>
 <summary>预览任务树、绘制依赖图与输出 CI 进度</summary>

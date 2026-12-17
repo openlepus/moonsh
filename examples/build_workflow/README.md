@@ -16,6 +16,14 @@ moon run --deny-warn examples/build_workflow -- "$project" package
 
 The preview shows a tree. The three children of `Parallel` can run independently. The enclosing `Sequence` waits for all three checks before testing, then waits for tests before packaging. The whole plan shares two job slots and a 60-second deadline. No planned step starts until you pass `--run`.
 
+The recordings use a temporary alias in an interactive Bash session. After creating the sample copy above, run these lines from the repository root. The failure recording also uses `2>"$log"` to keep diagnostics separate from the tree.
+
+```sh
+alias workflow='moon run examples/build_workflow -- "$project"'
+log=$(mktemp)
+workflow package --run --demo
+```
+
 ```sh
 moon run --deny-warn examples/build_workflow -- "$project" quick --run
 moon run --deny-warn examples/build_workflow -- "$project" ci --run
@@ -50,11 +58,9 @@ The [renderer](progress.mbt) belongs to this example. Moonsh itself only calls t
 The live tree needs a terminal of at least 72 columns by 12 rows, a usable `TERM`, and the Linux `test` and `stty` utilities. The timer starts when a task acquires a slot and freezes when that task finishes. Elapsed time uses `MM:SS.mmm` and excludes queue time. A skipped task has no duration. With progress enabled, child output goes to a temporary log and is replayed on stderr if the run fails. All modes preserve a nonzero exit on failure.
 
 ```sh
-alias workflow='moon run examples/build_workflow -- "$project"'
 workflow package
-workflow package --run --demo
 workflow ci --run --progress=plain
-moon run --deny-warn examples/build_workflow -- "$project" ci --run --no-progress
+workflow ci --run --no-progress
 ```
 
 ![Plan preview, inline Graphviz image and plain CI progress in Kitty](../../assets/workflow-modes.gif)
