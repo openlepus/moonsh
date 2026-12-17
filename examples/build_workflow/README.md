@@ -2,11 +2,11 @@
 
 [Moonsh guide](../../README.mbt.md)
 
-A [sample module](sample/) generates versioned archive names. A developer can check it quickly, let CI select work from the latest commit or create a local source ZIP after tests pass. All three use [one entry point](main.mbt) linked to the checkout's Moonsh package.
+The [example script](main.mbt) decides which tasks a [sample module](sample/) needs for a quick check, CI or local packaging. Moonsh schedules the selected tasks and reports their outcomes. The Git rules and the requirement to test before packaging belong to this example.
 
 ## Preview and run
 
-Use stable MoonBit on Linux with Git, `mktemp`, `cp` and `unzip`. Start at the repository root and keep these commands in the same terminal. Copy the module outside this checkout so it has its own Git history and packaging rules. Moonsh's [.moonignore](../../.moonignore) excludes the entire `examples/` tree.
+Use stable MoonBit on Linux with Git, `mktemp`, `cp`, `unzip`, `sed` and `sha256sum`. Start at the repository root and keep these commands in the same terminal. Copy the module outside this checkout so it has its own Git history and packaging rules. Moonsh's [.moonignore](../../.moonignore) excludes the entire `examples/` tree.
 
 ```sh
 project=$(mktemp -d)
@@ -35,7 +35,7 @@ The final command is a separate [smoke check](sample/tools/verify_archive.mbtx) 
 
 ## Compose the plan
 
-`let Step(compile)` describes a labelled command. `@sh.action` wraps the guide check and the archive function. The selector below accepts steps and a list of paths so you can test project policy independently of Git. `let @sh.Run = sh[plan]` submits the chosen plan.
+`let Step(compile)` describes a labelled command. `@sh.action` wraps the guide check and the archive function. The selector below accepts steps and a list of paths so you can test project policy independently of Git.
 
 ```moonbit nocheck
 ///|
@@ -92,7 +92,40 @@ git diff-tree --root -m -r -z --no-renames --no-relative --no-commit-id --name-o
 
 This compares **one commit**. A pull request can include earlier source changes, so use a merge base and fetch the required history for a full PR comparison. Selection ignores uncommitted changes. Checks read the working tree, so use a clean checkout in CI.
 
-## Verify failure handling
+## Did this run produce the archive?
+
+In `package` mode the script inspects the plan before starting any work. It checks that every `Source archive` node depends on the selected `Unit tests` step. Then `plan.run(jobs=JOBS, on_report=render_report)` submits that same plan. The callback receives one outcome per distinct node after cleanup, in order of first appearance. It reads the typed report directly.
+
+Keep the ZIP from a successful run. In the temporary project, change one test expectation and repeat the same command.
+
+```sh
+sha256sum "$archive"
+sed -i 's/widget-0\.1\.0\.zip/widget-0.2.0.zip/' "$project/lib_test.mbt"
+moon run --deny-warn examples/build_workflow -- "$project" package --run
+```
+
+The script exits unsuccessfully. The report includes the test process's exit code and identifies the step that stopped the run.
+
+```text
+Run report
+  Formatting: succeeded
+  Build library: succeeded
+  Check guide link: succeeded
+  Unit tests: failed (exit 2)
+  Source archive: skipped
+Stopped by Unit tests
+```
+
+Compare the checksum with the previous result and restore the test.
+
+```sh
+sha256sum "$archive"
+git -C "$project" restore lib_test.mbt
+```
+
+`skipped` means the scheduler never started the archive step. The existing ZIP belongs to a previous run. A `cancelled` step had already started when it was interrupted. In the documentation-only `changed` plan, the report contains only `Check guide link`. Unselected tasks have no entry.
+
+## Verify the example
 
 Run the same checks as [GitHub Actions](../../.github/workflows/check.yml) from the Moonsh repository root.
 
@@ -101,6 +134,6 @@ moon run --deny-warn .github/scripts/build_workflow.mbtx
 moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published
 ```
 
-The [fixture](../../.github/scripts/build_workflow.mbtx) exercises commit selection, creates an archive, then introduces two failures separately. A wrong return type yields `Build library exited`. An incorrect test expectation yields `Unit tests exited`. Both produce a nonzero exit code without printing `Creating source archive`, the first action before the packaging command. The old ZIP remains byte-for-byte unchanged. Its presence alone cannot prove a successful build.
+The [fixture](../../.github/scripts/build_workflow.mbtx) exercises commit selection, checks a successful ZIP and introduces compilation and test failures separately. It compares the report with the number of times packaging started and the bytes of the previous ZIP. The separate `--published` check uses `moon package` directly and runs the pinned verifier independently of the checkout's reporting API.
 
-The [inspection tests](inspection_wbtest.mbt) supply paths directly to `select_plan` and check that every `Source archive` node requires the selected test step. A second reference to the same archive retains that dependency. Adding `archive.refresh()` in parallel creates an independent, unguarded copy. The tests run both variants with counters to confirm one or two calls per submission without writing a ZIP.
+The [inspection tests](inspection_wbtest.mbt) compare node IDs and occurrence paths across the preview and two runs. Reusing the archive in parallel preserves the dependency and yields one outcome for both references. Adding `archive.refresh()` in parallel creates a valid graph that violates the example's rule. The tests use harmless counters for both variants. Moonsh rejects cycles and conflicting deadlines before it starts a run or produces a report.

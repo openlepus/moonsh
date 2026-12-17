@@ -94,14 +94,50 @@ fn parse_args(args : Array[String]) -> (String, String, Bool) raise {
 }
 
 ///|
+/// This project's rule applies to every distinct output, even when two
+/// archive steps have the same public label.
+async fn check_package(view : @sh.PlanView, tests : Plan) -> Unit {
+  let archives = view.find("Source archive")
+  guard !archives.is_empty() else { fail("Missing source archive") }
+  let required = view.node(tests)
+  for archive in archives {
+    guard archive.requires(required) else {
+      fail("Every source archive must depend on unit tests")
+    }
+  }
+}
+
+///|
+fn report_text(report : @sh.RunReport) -> String {
+  let lines = ["Run report"]
+  for (node, outcome) in report.entries() {
+    lines.push("  \{node.label()}: \{outcome}")
+  }
+  if report.cause() is Some(StepFailed(step)) {
+    lines.push("Stopped by \{step.label()}")
+  }
+  lines.join("\n")
+}
+
+///|
+fn render_report(report : @sh.RunReport) -> Unit {
+  println(report_text(report))
+}
+
+///|
 async fn build(sh : @sh.Shell) -> Unit {
   let (project, mode, run) = parse_args(@env.args())
   let paths = if mode == "changed" { changed_paths(sh.at(project)) } else { [] }
-  let plan = select_plan(stages(sh, project), mode, paths).within(60000)
+  let steps = stages(sh, project)
+  let plan = select_plan(steps, mode, paths).within(60000)
+  let view = plan.inspect()
+  if mode == "package" {
+    check_package(view, steps.tests)
+  }
   @stdio.stdout.text.write("Plan\n" + plan.preview() + "\n")
   if run {
     @stdio.stdout.text.write("\nExecuting plan (jobs=\{JOBS})\n")
-    let @sh.Run = sh[plan]
+    plan.run(jobs=JOBS, on_report=render_report)
   }
 }
 

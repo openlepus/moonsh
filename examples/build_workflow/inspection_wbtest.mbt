@@ -1,14 +1,19 @@
 ///|
-/// A package needs at least one archive. Each distinct output must wait for
-/// the specific test step, even if a second output has the same public label.
-async fn archives_require_tests(view : @sh.PlanView, tests : @sh.Plan) -> Bool {
-  let required = view.node(tests) catch {
-    @sh.MissingNode(_) => return false
-    e => raise e
+/// A preview and a run have separate views. Match by identity and verify
+/// the path of every occurrence, even when labels are repeated.
+fn check_accounting(view : @sh.PlanView, report : @sh.RunReport) -> Unit raise {
+  let nodes = view.nodes()
+  let entries = report.entries()
+  assert_eq(entries.length(), nodes.length())
+  for i, node in nodes {
+    let (actual, outcome) = entries[i]
+    assert_true(actual.id() == node.id())
+    assert_true(report.outcome(node) == Some(outcome))
+    assert_eq(
+      actual.occurrences().map(o => o.path()),
+      node.occurrences().map(o => o.path()),
+    )
   }
-  let archives = view.find("Source archive")
-  !archives.is_empty() &&
-  archives.iter().all(output => output.requires(required))
 }
 
 ///|
@@ -23,14 +28,20 @@ async test "supplied paths select inspectable build steps without Git or a proje
     assert_true(
       view.node(steps.guide).id() == docs.inspect().node(steps.guide).id(),
     )
-    assert_false(archives_require_tests(view, steps.tests))
     let ci = mixed.inspect()
     let tests = ci.node(steps.tests)
     for prerequisite in [steps.format, steps.compile, steps.guide] {
       assert_true(tests.requires(ci.node(prerequisite)))
     }
-    assert_false(archives_require_tests(ci, steps.tests))
-    assert_true(archives_require_tests(packaging.inspect(), steps.tests))
+    for selected in [view, ci] {
+      let missing = @test.expect_error_async(() => {
+        check_package(selected, steps.tests)
+      })
+      assert_true(
+        missing is Failure(msg) && msg.contains("Missing source archive"),
+      )
+    }
+    check_package(packaging.inspect(), steps.tests)
   })
 }
 
@@ -49,6 +60,17 @@ async test "a shared archive keeps the test guard but a refreshed sibling bypass
     archive: step("Source archive"),
   }
   let packaging = select_plan(steps, "package", [])
+  let docs = select_plan(steps, "changed", ["docs/usage.md"])
+  let guide_only = docs.inspect()
+  let reports : Array[@sh.RunReport] = []
+  docs.run(on_report=r => reports.push(r))
+  check_accounting(guide_only, reports[0])
+  assert_eq(calls, ["Check guide link"])
+  let full = packaging.inspect()
+  for step in [steps.tests, steps.archive] {
+    assert_true(reports[0].outcome(full.node(step)) is None)
+  }
+  calls.clear()
   for
     (sibling, shared) in [
       (steps.archive, true),
@@ -67,12 +89,21 @@ async test "a shared archive keeps the test guard but a refreshed sibling bypass
         1
       },
     )
-    assert_eq(archives_require_tests(view, steps.tests), shared)
-    assert_eq(archives_require_tests(plan.inspect(), steps.tests), shared)
+    if shared {
+      check_package(view, steps.tests)
+    } else {
+      let error = @test.expect_error_async(() => {
+        check_package(view, steps.tests)
+      })
+      assert_true(
+        error is Failure(msg) && msg.contains("must depend on unit tests"),
+      )
+    }
     assert_true(calls.is_empty())
     // Even the deliberately unguarded copy only records a call.
+    reports.clear()
     for _ in 0..<2 {
-      plan.run(jobs=JOBS)
+      plan.run(jobs=JOBS, on_report=r => reports.push(r))
       assert_eq(calls.length(), 4 + count)
       assert_eq(calls.iter().count_if(name => name == "Unit tests"), 1)
       assert_eq(calls.iter().count_if(name => name == "Source archive"), count)
@@ -82,5 +113,60 @@ async test "a shared archive keeps the test guard but a refreshed sibling bypass
       }
       calls.clear()
     }
+    assert_eq(reports.length(), 2)
+    assert_true(reports[0].id() != reports[1].id())
+    for report in reports {
+      check_accounting(view, report)
+      assert_true(report.cause() is None)
+      for (_, outcome) in report.entries() {
+        assert_true(outcome is Succeeded)
+      }
+    }
   }
+}
+
+///|
+async test "a failed guide check cancels compilation before reporting skipped outputs" {
+  let events = []
+  let started = @async.Cond()
+  let build = @sh.action(
+    "Build library",
+    _ => {
+      defer events.push("cleanup")
+      events.push("build")
+      started.broadcast()
+      @async.Cond().wait()
+    },
+    (),
+  )
+  let guide = @sh.action(
+    "Check guide link",
+    _ => {
+      if events.is_empty() {
+        started.wait()
+      }
+      fail("Missing guide link")
+    },
+    (),
+  )
+  let tests = @sh.action("Unit tests", _ => events.push("tests"), ())
+  let archive = @sh.action("Source archive", _ => events.push("archive"), ())
+  let plan = ((build & guide) + tests + archive).within(3000)
+  let view = plan.inspect()
+  check_package(view, tests)
+  let reports : Array[@sh.RunReport] = []
+  let failure = @test.expect_error_async(() => {
+    plan.run(jobs=JOBS, on_report=r => {
+      events.push("report")
+      reports.push(r)
+    })
+  })
+  assert_true(failure is @sh.ActionFailed("Check guide link", _))
+  assert_eq(events, ["build", "cleanup", "report"])
+  let report = reports[0]
+  check_accounting(view, report)
+  assert_true(report.outcome(view.node(build)) is Some(Cancelled))
+  assert_true(report.outcome(view.node(guide)) is Some(Failed(ActionError)))
+  assert_true(report.outcome(view.node(archive)) is Some(Skipped))
+  assert_true(report_text(report).contains("Stopped by Check guide link"))
 }
