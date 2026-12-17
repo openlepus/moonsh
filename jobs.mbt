@@ -37,7 +37,7 @@ enum Request {
 fn Request::step(self : Request) -> Plan {
   match self {
     Ready(p) => p
-    Observe(read) => plan(Action("Await", () => read() |> ignore))
+    Observe(read) => task("Await", () => read() |> ignore)
   }
 }
 
@@ -48,7 +48,7 @@ pub trait Lift {
 
 ///|
 pub impl Lift for Unit with fn lift(f) {
-  Ready(plan(Action("Function", () => f())))
+  Ready(task("Function", () => f()))
 }
 
 ///|

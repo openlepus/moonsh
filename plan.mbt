@@ -102,9 +102,16 @@ pub fn step(label : String, cmd : @process.Cmd) -> Plan {
 }
 
 ///|
+/// Defer a closure until the plan runs. Only the label appears in previews
+/// and stage diagnostics, so keep private values in the closure.
+pub fn task(label : String, work : async () -> Unit) -> Plan {
+  plan(Action(label, work))
+}
+
+///|
 /// Delay a named MoonBit function. Its input is evaluated at construction.
 pub fn[A] action(label : String, f : async (A) -> Unit, input : A) -> Plan {
-  plan(Action(label, () => f(input)))
+  task(label, () => f(input))
 }
 
 ///|

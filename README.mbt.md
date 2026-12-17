@@ -11,7 +11,25 @@ English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.z
 
 **Moonsh is a general-purpose task orchestration DSL for MoonBit.** Compose shell commands and MoonBit functions into reusable plans. Your code defines the tasks and their dependencies. Moonsh validates the graph, schedules the tasks and enforces concurrency limits.
 
-[Build example](#example-build-pipeline) · [Quick start](#quick-start) · [Pattern matching](#pattern-matching) · [Operators and arguments](#operators-and-arguments) · [Execution controls](#execution-controls)
+[Plan composition](#plan-composition) · [Build example](#example-build-pipeline) · [Quick start](#quick-start) · [Pattern matching](#pattern-matching) · [Operators and arguments](#operators-and-arguments) · [Execution controls](#execution-controls)
+
+## Plan composition
+
+A plan is a value. A function can take plans as arguments, combine them and return another plan without starting any work. For example, load a dataset once, compute statistics and an index concurrently, then publish both results.
+
+```mbt check
+///|
+fn process_data(
+  load : @sh.Plan,
+  statistics : @sh.Plan,
+  index : @sh.Plan,
+  publish : @sh.Plan,
+) -> @sh.Plan {
+  load + (statistics & index) + publish
+}
+```
+
+The same operators work with individual tasks or entire subplans. The [composition example](examples/composition/README.md) mixes commands with functions. The following build workflow illustrates one application.
 
 ![Two runs of the same plan. The first creates a ZIP. In the second, tests fail with exit code 2 and packaging is skipped.](assets/workflow.gif)
 
@@ -45,7 +63,7 @@ flowchart LR
   n1["Build"]
   n2["Tests"]
   n3["API docs"]
-  n4["Source ZIP"]
+  n4["ZIP"]
   n5["Artifact manifest"]
   n0 --> n2
   n1 --> n2
@@ -72,13 +90,13 @@ fn write_manifest(rev : String) -> async () -> Unit {
 }
 
 ///|
-async fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan {
-  let Step(format) = sh <+ "moon fmt --check"
-  let Step(compile) = sh <+ "moon build --deny-warn"
-  let Step(tests) = sh <+ "moon test --deny-warn"
-  let Step(docs) = sh <+ "moon doc --target-dir _build/api"
-  let Step(zip) = sh <+ "moon package --target-dir _build/\{rev}"
-  let Step(manifest) = sh[write_manifest(rev)]
+fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
+  let Step(format) = sh.stage("Check formatting") <+ "moon fmt --check"
+  let Step(compile) = sh.stage("Build") <+ "moon build --deny-warn"
+  let Step(tests) = sh.stage("Tests") <+ "moon test --deny-warn"
+  let Step(docs) = sh.stage("API docs") <+ "moon doc --target-dir _build/api"
+  let Step(zip) = sh.stage("ZIP") <+ "moon package --target-dir _build/\{rev}"
+  let Step(manifest) = sh.stage("Artifact manifest")[write_manifest(rev)]
 
   let verify = (format & compile) + tests
   let document = compile + docs
@@ -103,13 +121,15 @@ async fn main {
 
 `Line` runs Git immediately and captures the commit hash. The script exports the graph as Mermaid, then `Run` executes the plan with a limit of two concurrent tasks and a 120-second timeout. If tests fail, the script skips packaging and manifest generation and exits with a nonzero status.
 
-The diagram above names each step for clarity. The script exports the default labels `Command` and `Function`. To name a command explicitly, use `sh.stage("Source ZIP") <+ "moon package"`.
+`stage` is optional. It supplies a public label for inspection, progress and errors. Without it, `sh <+ "moon build"` and `sh[write_manifest(rev)]` use `Command` and `Function`. Keep private data out of labels.
 
 ## Quick start
 
 Install stable MoonBit on Linux. Run `moon run examples/composition` from the Moonsh repository root to see how parallel branches join.
 
-The build example requires **Moonsh 0.3.0 or later** and a MoonBit project with at least one Git commit. Run `moon add openlepus/moonsh` from the project root. Save the example as `tools/ci/main.mbt` and declare the dependencies and package type in `tools/ci/moon.pkg`.
+For a published version, run `moon add openlepus/moonsh` and use the [guide for that version](https://mooncakes.io/docs/openlepus/moonsh). Named function steps require a version with `Stage::task`. To use a local checkout, run `moon work init /path/to/project /path/to/moonsh` in a shared parent directory after adding the dependency.
+
+The build example needs at least one Git commit. Save the example as `tools/ci/main.mbt` and declare the dependencies and package type in `tools/ci/moon.pkg`.
 
 ```text
 import {
@@ -162,6 +182,7 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 
 | API | Purpose |
 | --- | --- |
+| `@sh.task(label, work)`, `let Step(p) = sh.stage(label)[work]` | Name an `async () -> Unit` closure without starting it. The closure manages its own environment. |
 | `@sh.action(label, f, input)`, `@sh.step(label, cmd)` | Wrap an async function with an argument or an existing command in a labelled plan. |
 | `@sh.context()`, `ctx["Build"] <+ "moon build"` | Construct a command or plan in a synchronous helper. |
 | `sh.at(dir)`, `sh.env(vars)`, `sh.accept([0, 1])` | Derive a working directory, environment or set of accepted exit codes. Only zero succeeds by default. |
@@ -176,7 +197,7 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `view.to_mermaid()`, `view.to_dot()` | Export the same graph as Mermaid or Graphviz DOT source. |
 | `@sh.capture(cmd, max_bytes=65536)`, `@sh.ok(cmd)` | Capture UTF-8 output or test the exit status. Exceeding the capture limit raises `OutputTooLarge`. Launch errors propagate. |
 
-For a [packaging rule](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan), label each packaging step `Source ZIP` and obtain `let view = plan.inspect()`. Require at least one match from `view.find("Source ZIP")`. Check `output.requires(view.node(tests))` for every match, including independent copies.
+For a [packaging rule](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan), label each packaging step `ZIP` and obtain `let view = plan.inspect()`. Require at least one match from `view.find("ZIP")`. Check `output.requires(view.node(tests))` for every match, including independent copies.
 
 The [run report](https://github.com/openlepus/moonsh/blob/main/docs/design.md#run-reports) distinguishes `Succeeded`, `Failed(reason)`, `Cancelled` (interrupted after starting) and `Skipped` (selected but never started). For example, a failed test can leave an earlier ZIP on disk. The archive step's outcome tells you whether it ran in this submission.
 
