@@ -231,7 +231,11 @@ async test "overlapping runs and duplicate labels preserve stream identity" {
   assert_eq(logs.length(), 6)
   for report in reports {
     for (task, value) in [(shared, "first"), (copy, "first"), (other, "second")] {
-      let id = report.view().node(task).id()
+      let node = report.view().node(task)
+      let id = node.id()
+      guard report[task] is Some(result) else { fail("Missing log source") }
+      assert_true(result.outcome is Succeeded)
+      assert_eq(result.duration_ms, report.duration_ms(node))
       let messages = logs.filter(p => p.0 == report.id() && p.1 == id)
       assert_eq(messages.map(p => p.2), [value])
     }

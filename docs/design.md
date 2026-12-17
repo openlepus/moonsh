@@ -192,6 +192,8 @@ The correlation key is `(report.id(), node.id())`. The report exposes the valida
 
 External cancellation unwinds the submission. Open observers can inspect the interrupted report. Calling `check()` repeatedly leaves the original error intact. Every trusted listener with the report can recover that error. Holding a failed report keeps its payload alive, including data attached by an action. The built-in summaries and lifecycle events use public labels, outcomes and timing only. Keep labels suitable for logs.
 
+Use `report[step]` or `report.lookup(step)` from an async caller. Both resolve the leaf by identity and return `TaskResult?`. An omitted task gives `None`, a skipped task has an outcome with no duration, and completed work can take zero milliseconds. A refreshed copy has its own identity. Save the copy used in the plan for later queries. A sequence, parallel group or deadline wrapper raises `CompositePlan`. Synchronous callbacks can still use `NodeRef` accessors.
+
 ## Design references
 
 - [sbt task graphs](https://www.scala-sbt.org/1.x/docs/Task-Graph.html) illustrate how multiple dependents can share one execution of a prerequisite.
