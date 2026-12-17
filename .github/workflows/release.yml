@@ -49,8 +49,7 @@ jobs:
         with:
           package_json_file: .github/release/package.json
       - run: pnpm --dir .github/release install --frozen-lockfile --ignore-scripts
-      - name: Refresh the Mooncakes index for the packaging script
-        if: github.event.inputs.dry_run == 'false'
+      - name: Refresh the Mooncakes index for the release scripts
         run: moon update
       - name: Verify the checked commit is still current
         env:
@@ -103,6 +102,7 @@ jobs:
       - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
         with:
           version: stable
+      - run: moon update
       - name: Verify the release version
         id: registry
         env:
@@ -111,7 +111,7 @@ jobs:
           test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
           gh release view "$TAG" --json isDraft --jq '.isDraft' | grep -Fx false
           version="${TAG#v}"
-          moon run --deny-warn .github/scripts/prepare.mbtx -- "$version"
+          env -u GH_TOKEN moon run --deny-warn .github/scripts/prepare.mbtx -- "$version"
           if moon view "openlepus/moonsh@$version" >/dev/null 2>&1; then
             echo "published=true" >> "$GITHUB_OUTPUT"
           fi
