@@ -44,6 +44,8 @@ Use `*_test.mbt` for public behavior and `*_wbtest.mbt` for package-private code
 
 ## Local checks
 
+Review the [compatibility policy](docs/design.md#compatibility) when changing public interfaces, execution semantics or the event protocol.
+
 ```sh
 moon version --all
 moon info

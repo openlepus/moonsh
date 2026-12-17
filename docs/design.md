@@ -238,6 +238,23 @@ External cancellation unwinds the submission. Open observers can inspect the int
 
 Use `report[step]` or `report.lookup(step)` from an async caller. Both resolve the leaf by identity and return `TaskResult?`. An omitted task gives `None`, a skipped task has an outcome with no duration, and completed work can take zero milliseconds. A refreshed copy has its own identity. Save the copy used in the plan for later queries. A sequence, parallel group or deadline wrapper raises `CompositePlan`. Synchronous callbacks can still use `NodeRef` accessors.
 
+## Compatibility
+
+Review upgrades against the generated interfaces in [v0.5.0](https://github.com/openlepus/moonsh/tree/v0.5.0) and the last published tag. Review source compatibility, observable behavior and the event protocol separately.
+
+| Surface | Contract within a compatible release |
+| --- | --- |
+| Script source | Keep `sh <+`, `sh[fn]`, `sh[plan]`, `sh[handle]`, the documented binding patterns, operators and their result types. Adding a separate convenience method is additive. Check inferred function types and exhaustive matches when changing signatures or enums. |
+| Execution | Preserve argument boundaries, lazy steps, dependency ordering, per-submission sharing, independent `refresh()` copies, default job limits, cancellation and cleanup. A changed default can break scripts even when they still compile. |
+| Results | Preserve identity lookup, omitted vs skipped results, and one entry per selected node in first-appearance order. Changing `entries()` from outcomes to task results in [#62](https://github.com/openlepus/moonsh/issues/62) required a breaking change. |
+| Inspection and reporting | Review public view methods, reporter callbacks and event ordering as source and behavioral contracts. Keep node IDs opaque. Console layout, graph formatting and the relative order of independent tasks can vary. |
+| [JSON Lines v1](../jsonl/README.md#version-1) | Consumers ignore extra fields, skip unknown event types and reject unsupported versions before interpreting records. Preserve required fields, types and meanings. A string in place of integer `duration_ms` would require a new protocol version. |
+| Implementation | Traversal, scheduler queues, internal representations and timing precision below a millisecond are private. Tests should check dependencies and limits without depending on a particular queue order. |
+
+Prefer an additive alternative and deprecate the old entry point with a replacement before removal. If keeping both would be unsafe or ambiguous, explain the exception, affected callers and alternative in the issue and PR for maintainer review. Mark incompatible changes with `!` or a `BREAKING CHANGE` footer and describe the impact and replacement in the release notes. Under the [0.x policy](../CONTRIBUTING.md#publish-a-batch), features and breaking changes both advance the minor version. A package version never implicitly changes the wire version.
+
+For each upgrade, run `moon info` and review `git diff v0.5.0 -- '*.mbti'` and the corresponding diff against the latest release. Run representative consumers on stable Wasm and Native using the [local checks](../CONTRIBUTING.md#local-checks), including selection and report lookups. Replay the recorded [v1 transcript](../jsonl/README.md#version-1) through the consumer alongside a fresh agent example. Check run and node correlation, task outcomes and completion, allowing identifiers and durations to vary.
+
 ## Design references
 
 - [sbt task graphs](https://www.scala-sbt.org/1.x/docs/Task-Graph.html) illustrate how multiple dependents can share one execution of a prerequisite.
