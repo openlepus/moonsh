@@ -16,13 +16,14 @@ moon run --deny-warn examples/build_workflow -- "$project" package
 
 The preview shows a tree. The three children of `Parallel` can run independently. The enclosing `Sequence` waits for all three checks before testing, then waits for tests before packaging. The whole plan shares two job slots and a 60-second deadline. No planned step starts until you pass `--run`.
 
-The recordings use a temporary alias in an interactive Bash session. After creating the sample copy above, run these lines from the repository root. The failure recording also uses `2>"$log"` to keep diagnostics separate from the tree.
+The [live tree recording](../../assets/workflow.gif) uses a temporary Bash alias. After creating the sample copy above, run these lines from the repository root. In demo mode, `Source archive` checks six ZIP entries one at a time. Brief pauses let you see the latest three lines scroll under the task. On success, the logs fold into a single line count. Omit `--demo` to skip the pauses and the per-entry checks.
 
 ```sh
 alias workflow='moon run examples/build_workflow -- "$project"'
-log=$(mktemp)
 workflow package --run --demo
 ```
+
+The second scene uses `workflow package --run` after [changing the expected filename](#did-this-run-produce-the-archive) in the sample test. The failed task keeps the diff visible, and the archive step is skipped.
 
 ```sh
 moon run --deny-warn examples/build_workflow -- "$project" quick --run
@@ -48,14 +49,14 @@ The example selects a [console reporter](../../console/README.md) at submission 
 | Arguments after the mode | Output |
 | --- | --- |
 | None | A static tree with the deadline, sequential groups and parallel groups. |
-| `--run` | In an interactive terminal, one live tree becomes the final report. In CI and redirected output, each event gets a separate line. |
-| `--run --progress=plain` | Plain `[finished/selected] task · status` events and the report, even when an agent allocates a terminal. |
+| `--run` | In an interactive terminal, recent output appears beneath each task. The final tree is the report. In CI and redirected output, each event gets a separate line. |
+| `--run --progress=plain` | Task-labelled output, `[finished/selected] task · status` events and the report, even when an agent allocates a terminal. |
 | `--run --progress=tree` | Request the live tree. CI, redirection and unsupported terminals always use plain lines. |
 | `--run --no-progress` | Child process output and the report, with progress disabled. |
-| `--run --demo` | Same automatic display as `--run`, with deliberate delays in the example tasks to make scheduling visible. |
+| `--run --demo` | Pauses between tasks and ZIP entry checks to show scheduling and scrolling logs. |
 | `--dot` | DOT source on stdout, without starting the selected tasks. |
 
-The live tree needs enough room for the selected plan, a usable `TERM`, and the Linux `test` and `stty` utilities. Try a 90-column, 24-row terminal for this example. Each timer starts when a task acquires a slot and freezes after cleanup. Elapsed time uses `MM:SS.mmm` and excludes queue time. A skipped task has no duration. With progress enabled, child output goes to a temporary log and is replayed on stderr if the run fails. All modes preserve a nonzero exit on failure.
+The live tree needs stdout and stderr on the same terminal, enough room for the selected plan, a usable `TERM`, and the Linux `test` and `stty` utilities. Try a 90-column, 24-row terminal for this example. Each timer starts when a task acquires a slot and freezes after cleanup. Elapsed time uses `MM:SS.mmm` and excludes queue time. A skipped task has no duration. All modes preserve a nonzero exit on failure.
 
 ```sh
 workflow package
@@ -63,7 +64,7 @@ workflow ci --run --progress=plain
 workflow ci --run --no-progress
 ```
 
-![Plan preview, inline Graphviz image and plain CI progress in Kitty](../../assets/workflow-modes.gif)
+Tree shows up to three recent lines under each running task, folds successful output into a line count and keeps up to ten lines on failure. To preserve a full transcript, choose Plain from the start. Plain prints `[Unit tests] Total tests: 1, passed: 1, failed: 0.` on stdout and prefixes build diagnostics with `[Build library stderr]` on stderr. Redirect any sensitive output before sharing a transcript.
 
 Use `--dot` to write only the selected plan's DOT source to standard output. It is a preview option and cannot be combined with `--run`. [Graphviz](https://graphviz.org/doc/info/command.html) is optional. To render the package graph as a file, run the following in the same terminal.
 
@@ -86,7 +87,7 @@ The image uses custom Graphviz colors. Compare `package --dot` with `changed --d
 
 ## Compose the plan
 
-`@sh.step` names each command after routing its output. `@sh.action` wraps the guide check and the archive function. Both produce a `Plan`. The selector below accepts steps and a list of paths so you can test project policy independently of Git.
+`@sh.step` names each command. Packaging and ZIP validation share a single `Source archive` step through `@process.Cmd::sequence`, so all commands in the sequence stream output under that label. `@sh.action` wraps the guide check, a MoonBit function that reads files directly. Commands started inside a function would bypass the console reporter. Both kinds of step produce a `Plan`. The selector below accepts steps and a list of paths so you can test project policy independently of Git.
 
 ```moonbit nocheck
 ///|
@@ -181,6 +182,94 @@ git -C "$project" restore lib_test.mbt
 ```
 
 `skipped` means the scheduler never started the archive step. The existing ZIP belongs to a previous run. A `cancelled` step had already started when it was interrupted. In the documentation-only `changed` plan, the report contains only `Check guide link`. Unselected tasks have no entry.
+
+## Generate an artifact manifest
+
+Tests and API documentation share one build step. Tests also require a successful formatting check. Once both branches succeed, `moon package` creates the source ZIP. A MoonBit closure then records the Git commit hash and artifact filenames in `manifest.json`.
+
+```mermaid
+flowchart LR
+  n0["Check formatting"]
+  n1["Build"]
+  n2["Tests"]
+  n3["API docs"]
+  n4["ZIP"]
+  n5["Artifact manifest"]
+  n0 --> n2
+  n1 --> n2
+  n1 --> n3
+  n2 --> n4
+  n3 --> n4
+  n4 --> n5
+```
+
+`a + b` starts `b` only after `a` succeeds. `a & b` allows concurrent execution. Both branches reference `compile`, so the plan invokes `moon build` once per run.
+
+```moonbit nocheck
+///|
+using @sh {type Step, type Line}
+
+///|
+fn write_manifest(rev : String) -> (async () -> Unit) raise {
+  guard !rev.is_empty() else { fail("Missing revision") }
+  let out = "_build/\{rev}"
+  () => {
+    let files = @fs.readdir("\{out}/publish", sort=true)
+    let info : Json = { "commit": Json(rev), "files": Json(files) }
+    @fs.write_text("\{out}/manifest.json", info.stringify())
+  }
+}
+
+///|
+fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
+  let Step(format) = sh.stage("Check formatting") <+ "moon fmt --check"
+  let Step(compile) = sh.stage("Build") <+ "moon build --deny-warn"
+  let Step(tests) = sh.stage("Tests") <+ "moon test --deny-warn"
+  let Step(docs) = sh.stage("API docs") <+ "moon doc --target-dir _build/api"
+  let Step(zip) = sh.stage("ZIP") <+ "moon package --target-dir _build/\{rev}"
+  let Step(manifest) = sh.stage("Artifact manifest")[write_manifest(rev)]
+
+  let verify = (format & compile) + tests
+  let document = compile + docs
+  (verify & document) + zip + manifest
+}
+
+///|
+async fn build(sh : @sh.Shell) -> Unit {
+  let Line(rev) = sh <+ "git rev-parse --short HEAD"
+  let plan = pipeline(sh, rev).within(120_000)
+  println(plan.render(Mermaid))
+  let @sh.Run = sh[plan]
+}
+
+///|
+async fn main {
+  @sh.script(build, jobs=2)
+}
+```
+
+`Step` defines a command or function for later execution. `write_manifest(rev)` checks the revision and computes the output path when constructing the plan. Its returned closure reads the directory and writes the manifest only after packaging succeeds.
+
+`Line` runs Git immediately and captures the commit hash. The script exports the graph as Mermaid, then `Run` executes the plan with a limit of two concurrent tasks and a 120-second timeout. If tests fail, the script skips packaging and manifest generation and exits with a nonzero status.
+
+`sh.stage(label)` lets the synchronous `pipeline` function name each step. Labels appear in previews, progress and errors, so keep private data out of them.
+
+For default labels, declare `async fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan` and omit `stage`. The direct bindings `let Step(compile) = sh <+ "moon build"` and `let Step(manifest) = sh[write_manifest(rev)]` require an async function and use `Command` and `Function` respectively. Both steps remain deferred.
+
+For a published version, run `moon add openlepus/moonsh` and use the [guide for that version](https://mooncakes.io/docs/openlepus/moonsh). Named function steps require a version with `Stage::task`. To use a local checkout, run `moon work init /path/to/project /path/to/moonsh` in a shared parent directory after adding the dependency.
+
+This standalone variant needs at least one Git commit. Save the example as `tools/ci/main.mbt` and declare the dependencies and package type in `tools/ci/moon.pkg`.
+
+```text
+import {
+  "moonbitlang/core/async/fs",
+  "openlepus/moonsh" @sh,
+}
+
+pkgtype(kind: "executable")
+```
+
+Run `moon run tools/ci`. The output directory `_build/<commit>/` contains `manifest.json` and the source ZIP under `publish/`. Add `/tools/` to `.moonignore` to exclude build scripts from the archive.
 
 ## Verify the example
 

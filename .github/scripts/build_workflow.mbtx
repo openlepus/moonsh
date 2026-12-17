@@ -127,21 +127,78 @@ fn check_plain(log : String, progress~ : Bool = true) -> Unit raise {
 }
 
 ///|
+/// A PTY transcript includes every redraw. Check the final frame for visible
+/// output and counts rather than treating redraws as new command messages.
+fn terminal_frames(log : String) -> (StringView, StringView) raise {
+  guard log.split_once("Run report") is Some((live, report)) else {
+    fail("Missing terminal report\n\{log}")
+  }
+  assert_true(live.contains("A\r\u001b[K") && live.contains("├─"), msg=log)
+  assert_true(live.contains("running") && live.contains("00:"))
+  assert_false(log.contains("Plan\n") || log.contains("[Unit tests] "))
+  assert_false(report.contains("Run report") || report.contains("running"))
+  (live, report)
+}
+
+///|
 async fn check_terminal(project : String) -> Unit {
-  for flags in [["--run"], ["--run", "--progress=tree"]] {
-    let log = workflow(project, "ci", flags~, terminal=true)
-    // Each redraw moves up, returns to column zero, and erases the line.
-    assert_true(log.contains("A\r\u001b[K") && log.contains("├─"), msg=log)
-    assert_false(log.contains("Plan\n") || log.contains("passed: 1"))
-    guard log.split_once("Run report") is Some((live, report)) else {
-      fail("Missing terminal report\n\{log}")
+  for flags in [["--run", "--demo"], ["--run", "--progress=tree"]] {
+    let log = workflow(project, "package", flags~, terminal=true)
+    let (live, report) = terminal_frames(log)
+    if flags.contains("--demo") {
+      let frames = live.split("\u001b[?7h").to_array()
+      assert_true(
+        frames.any(frame => {
+          frame.split_once("Unit tests") is Some((_, row)) &&
+          row.split_once("\n") is Some((status, output)) &&
+          status.contains("running") &&
+          output.contains("passed: 1")
+        }),
+      )
+      // The last task fills three rows, scrolls to a different tail, then
+      // clears two rows when it folds. The prompt needs that space back.
+      assert_true(
+        frames.any(frame => {
+          frame.contains("Verified moon.mod") &&
+          frame.contains("Verified lib.mbt")
+        }),
+      )
+      assert_true(
+        frames.any(frame => {
+          !frame.contains("Verified moon.mod") &&
+          frame.contains("Verified lib_test.mbt") &&
+          frame.contains("Verified README.md") &&
+          frame.contains("Verified docs/usage.md")
+        }),
+      )
+      assert_true(
+        frames.any(frame => {
+          frame.split_once("Source archive") is Some((_, archive)) &&
+          archive.contains("succeeded") &&
+          archive.contains("lines of output") &&
+          archive.has_suffix("\n\r\u001b[K\n\r\u001b[K\u001b[2A")
+        }),
+      )
+      assert_false(report.contains("Verified "))
     }
-    assert_true(live.contains("running") && live.contains("00:"))
-    assert_false(report.contains("Run report") || report.contains("running"))
-    assert_true(report.contains("Unit tests") && report.contains("00:"))
+    guard report.split_once("Unit tests") is Some((_, tests)) &&
+      tests.split_once("Source archive") is Some((unit, archive)) &&
+      unit.split_once("\n") is Some((status, summary)) else {
+      fail("Missing test output summary\n\{report}")
+    }
+    assert_true(archive.contains("lines of output"))
+    assert_true(status.contains("succeeded") && status.contains("00:"))
+    assert_eq(
+      summary
+      .split("\n")
+      .count_if(line => line.contains("⎿") && line.contains("of output")),
+      1,
+      msg=report.to_owned(),
+    )
+    assert_false(report.contains("passed: 1"))
     assert_eq(
       report.split("\n").count_if(line => line.contains("succeeded")),
-      4,
+      5,
     )
   }
   let plain = workflow(
@@ -152,7 +209,11 @@ async fn check_terminal(project : String) -> Unit {
   )
   check_plain(plain)
   assert_true(plain.contains("[4/4] Unit tests · succeeded"))
-  assert_false(plain.contains("passed: 1"))
+  assert_eq(
+    plain.split("\n").count_if(s => s.contains("passed: 1")),
+    1,
+    msg=plain,
+  )
   for terminal in [false, true] {
     let fallback = workflow(
       project,
@@ -162,6 +223,11 @@ async fn check_terminal(project : String) -> Unit {
       ci=terminal,
     )
     check_plain(fallback)
+    assert_eq(
+      fallback.split("\n").count_if(s => s.contains("passed: 1")),
+      1,
+      msg=fallback,
+    )
     assert_true(fallback.contains("[4/4] Unit tests · succeeded  "))
     assert_true(fallback.contains("  Unit tests: succeeded  "))
   }
@@ -256,6 +322,27 @@ async fn check_failures(project : String, archive : String) -> Unit {
     assert_true(log.contains("Stopped by \{label}"), msg=log)
     if !quiet {
       assert_true(log.contains("widget-0.2.0.zip"), msg=log)
+      let terminal = workflow(
+        project,
+        "package",
+        terminal=true,
+        expected_error="Unit tests exited",
+      )
+      let (_, report) = terminal_frames(terminal)
+      guard report.split_once("Unit tests") is Some((_, tests)) &&
+        tests.split_once("Source archive") is Some((details, successor)) else {
+        fail("Missing failed task or skipped archive\n\{report}")
+      }
+      assert_true(details.contains("failed (exit "))
+      assert_eq(
+        details.split("\n").count_if(line => line.contains("failed: 1")),
+        1,
+        msg=report.to_owned(),
+      )
+      assert_true(
+        successor.contains("skipped") &&
+        successor.contains("Stopped by Unit tests"),
+      )
     }
     assert_true(@fs.read_binary(archive) == previous)
     @fs.write_text(path, original)
@@ -264,10 +351,13 @@ async fn check_failures(project : String, archive : String) -> Unit {
 }
 
 ///|
-/// Compile the root guide against this checkout and run it on the same
+/// Compile the full walkthrough against this checkout and run it on the same
 /// isolated Git fixture as the full build workflow.
 async fn check_readme(root : String, project : String) -> Unit {
-  guard @fs.read_text("README.mbt.md").split_once("## Example build pipeline")
+  let root_guide = @fs.read_text("README.mbt.md")
+  guard @fs.read_text("examples/build_workflow/README.md").split_once(
+      "## Generate an artifact manifest",
+    )
     is Some((_, guide)) else {
     fail("Missing README build pipeline")
   }
@@ -280,7 +370,17 @@ async fn check_readme(root : String, project : String) -> Unit {
   }
   let ci = project + "/tools/ci"
   @fs.mkdir(ci)
-  @fs.write_text(ci + "/main.mbt", block("moonbit nocheck"))
+  let script = block("moonbit nocheck")
+  guard script
+    .split("///|")
+    .any(part => {
+      let code = part.trim()
+      code.has_prefix("fn pipeline(") &&
+      root_guide.contains("```moonbit nocheck\n///|\n\{code}\n```")
+    }) else {
+    fail("Keep the README pipeline in sync with the full example")
+  }
+  @fs.write_text(ci + "/main.mbt", script)
   @fs.write_text(ci + "/moon.pkg", block("text"))
   @fs.write_text(
     project + "/moon.mod",
@@ -416,7 +516,15 @@ async fn main {
   assert_true(raw.contains("Creating source archive"))
   let demo = workflow(project, "package", flags=["--run", "--demo"])
   check_plain(demo)
+  assert_true(demo.contains("[Unit tests] Total tests: 1, passed: 1"))
   assert_true(demo.contains("[5/5] Source archive · succeeded"))
+  assert_eq(
+    demo
+    .split("\n")
+    .count_if(line => line.has_prefix("[Source archive] Verified ")),
+    6,
+  )
+  assert_false(success.contains("[Source archive] Verified "))
   assert_true(
     success.contains("[5/5] Source archive · succeeded"),
     msg=success,
