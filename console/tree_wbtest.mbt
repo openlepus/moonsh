@@ -110,11 +110,15 @@ async test "one refreshing tree retains finished durations after the last redraw
     plan.run(jobs=2, reporter~, on_report=r => reports.push(r))
   })
   guard reports is [report] &&
-    report.entries() is [(read, Succeeded), (compute, Succeeded)] else {
+    report.entries()
+    is [
+      (_, { outcome: Succeeded, duration_ms: Some(read), }),
+      (_, { outcome: Succeeded, duration_ms: Some(compute), }),
+    ] else {
     fail("Expected two completed tasks")
   }
-  let read_time = duration(report.duration_ms(read).unwrap())
-  let compute_time = duration(report.duration_ms(compute).unwrap())
+  let read_time = duration(read)
+  let compute_time = duration(compute)
   let first_frame = frames[0]
   assert_true(first_frame.has_prefix("\r\u001b[K"))
   assert_true(

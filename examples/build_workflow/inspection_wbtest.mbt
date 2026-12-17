@@ -6,9 +6,10 @@ fn check_accounting(view : @sh.PlanView, report : @sh.RunReport) -> Unit raise {
   let entries = report.entries()
   assert_eq(entries.length(), nodes.length())
   for i, node in nodes {
-    let (actual, outcome) = entries[i]
+    let (actual, result) = entries[i]
     assert_true(actual.id() == node.id())
-    assert_true(report.outcome(node) == Some(outcome))
+    assert_true(report.outcome(node) == Some(result.outcome))
+    assert_eq(report.duration_ms(node), result.duration_ms)
     assert_eq(
       actual.occurrences().map(o => o.path()),
       node.occurrences().map(o => o.path()),
@@ -116,8 +117,8 @@ async test "a shared archive keeps the test guard but a refreshed sibling bypass
     for report in reports {
       check_accounting(view, report)
       assert_true(report.cause() is None)
-      for (_, outcome) in report.entries() {
-        assert_true(outcome is Succeeded)
+      for (_, result) in report.entries() {
+        assert_true(result.outcome is Succeeded)
       }
     }
   }

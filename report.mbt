@@ -125,11 +125,12 @@ pub fn RunReport::view(self : RunReport) -> PlanView {
 }
 
 ///|
-/// One result per distinct node in order of first appearance in the plan.
-/// Each node's occurrences identify all the positions that share this result.
-pub fn RunReport::entries(self : RunReport) -> Array[(NodeRef, Outcome)] {
+/// Read the same outcome and optional duration as report[step], once per
+/// distinct leaf in order of first appearance. Uses the completed snapshot
+/// directly, so synchronous observers can iterate without resolving plans.
+pub fn RunReport::entries(self : RunReport) -> Array[(NodeRef, TaskResult)] {
   Array::makei(self.results.length(), index => {
-    ({ view: self.snapshot, index, }, self.results[index])
+    ({ view: self.snapshot, index, }, self.result_at(index))
   })
 }
 
@@ -149,6 +150,14 @@ pub(all) struct TaskResult {
 }
 
 ///|
+fn RunReport::result_at(self : RunReport, index : Int32) -> TaskResult {
+  {
+    outcome: self.results[index],
+    duration_ms: self.timers[index].duration_ms(),
+  }
+}
+
+///|
 /// Resolve a task by identity without invoking its work. An omitted task
 /// returns None. A sequence, parallel group or deadline raises CompositePlan.
 ///
@@ -165,9 +174,7 @@ pub(all) struct TaskResult {
 #alias("_[_]")
 pub async fn RunReport::lookup(self : RunReport, task : Plan) -> TaskResult? {
   let (id, _) = task.resolve_leaf()
-  guard self.snapshot.index.get(id) is Some(index) else { return None }
-  let node = NodeRef::{ view: self.snapshot, index, }
-  Some({ outcome: self.results[index], duration_ms: self.duration_ms(node), })
+  self.snapshot.index.get(id).map(index => self.result_at(index))
 }
 
 ///|
@@ -183,7 +190,12 @@ fn RunReport::timer(self : RunReport, node : NodeRef) -> NodeTimer {
 /// time waiting for dependencies and a job slot. Failed and cancelled tasks
 /// retain their durations. Skipped and absent nodes return None.
 pub fn RunReport::duration_ms(self : RunReport, node : NodeRef) -> Int64? {
-  match self.timer(node) {
+  self.timer(node).duration_ms()
+}
+
+///|
+fn NodeTimer::duration_ms(self : NodeTimer) -> Int64? {
+  match self {
     Stopped(ms) => Some(ms)
     _ => None
   }

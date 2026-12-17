@@ -82,15 +82,20 @@ async test "failed and cancelled tasks keep durations while skipped tasks have n
   })
   assert_eq(reports.length(), 2)
   for i, report in reports {
-    guard report.entries() is [(started, outcome), (skipped, Skipped)] else {
+    guard report.entries()
+      is [
+        (started, result),
+        (skipped, { outcome: Skipped, duration_ms: None, }),
+      ] else {
       fail("Expected one invocation and a skipped successor")
     }
     if i == 0 {
-      assert_true(outcome is Failed(ActionError))
+      assert_true(result.outcome is Failed(ActionError))
     } else {
-      assert_true(outcome is Cancelled)
+      assert_true(result.outcome is Cancelled)
     }
-    assert_true(report.duration_ms(started) is Some(ms) && ms >= 0L)
+    assert_true(result.duration_ms is Some(ms) && ms >= 0L)
+    assert_eq(report.duration_ms(started), result.duration_ms)
     assert_true(report.duration_ms(skipped) is None)
   }
 }

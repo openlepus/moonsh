@@ -93,7 +93,9 @@ async test "reporter and existing callbacks see the same failure before propagat
   )
   guard results is [first, second] else { fail("Expected both observers") }
   assert_true(first.id() == second.id())
-  assert_true(first.entries() is [(_, Failed(ActionError)), (_, Skipped)])
+  assert_true(
+    first.entries().map(e => e.1.outcome) is [Failed(ActionError), Skipped],
+  )
 }
 
 ///|
@@ -131,7 +133,7 @@ async test "scope cancellation stops the refresh loop and skips dependent tasks"
     fail("Expected cleanup first")
   }
   assert_true(report.cause() is Some(Interrupted))
-  assert_true(report.entries() is [(_, Cancelled), (_, Skipped)])
+  assert_true(report.entries().map(e => e.1.outcome) is [Cancelled, Skipped])
 }
 
 ///|
@@ -147,7 +149,7 @@ async test "a timed out plan delivers one final report and propagates its timeou
   assert_true(err is @sh.TimedOut(_, 25))
   guard reports is [report] else { fail("Expected one final report") }
   assert_true(report.cause() is Some(DeadlineExceeded(_)))
-  assert_true(report.entries() is [(_, Cancelled)])
+  assert_true(report.entries() is [(_, { outcome: Cancelled, .. })])
 }
 
 ///|
@@ -167,5 +169,7 @@ async test "refresh never turns a completed write into a cancelled sibling" {
   })
   assert_true(err is @sh.ActionFailed("Check", _))
   guard reports is [report] else { fail("Expected one final report") }
-  assert_true(report.entries() is [(_, Succeeded), (_, Failed(ActionError))])
+  assert_true(
+    report.entries().map(e => e.1.outcome) is [Succeeded, Failed(ActionError)],
+  )
 }

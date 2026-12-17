@@ -203,9 +203,9 @@ fn progress_line(
 /// escapes. Only tasks that started have a duration.
 pub fn report_text(report : @sh.RunReport) -> String {
   let lines = ["Run report"]
-  for (node, outcome) in report.entries() {
-    let elapsed = time_suffix(report.duration_ms(node))
-    lines.push("  \{safe_label(node.label())}: \{outcome}\{elapsed}")
+  for (node, result) in report.entries() {
+    let elapsed = time_suffix(result.duration_ms)
+    lines.push("  \{safe_label(node.label())}: \{result.outcome}\{elapsed}")
   }
   if stop_reason(report) is Some(reason) {
     lines.push(reason)

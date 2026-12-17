@@ -123,5 +123,7 @@ async test "cancelling a named closure skips dependent tasks" {
     (stop + next).run(on_report=r => reports.push(r))
   })
   assert_true(reports is [report] && report.cause() is Some(Interrupted))
-  assert_true(reports[0].entries() is [(_, Cancelled), (_, Skipped)])
+  assert_true(
+    reports[0].entries().map(e => e.1.outcome) is [Cancelled, Skipped],
+  )
 }

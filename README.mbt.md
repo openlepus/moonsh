@@ -127,7 +127,7 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `report.duration_ms(node)` | Read elapsed milliseconds, excluding queue time. Skipped and unselected tasks have no duration. |
 | `plan.run(on_progress=show_progress)` | Receive `(node, Started)` and `(node, Finished(outcome))` as each distinct step runs. Skipped steps emit no events. |
 | `plan.run(on_report=show_results)` | Call `show_results(report : @sh.RunReport)` once after cleanup, including on failure. Execution errors still propagate. |
-| `report.entries()`, `report.outcome(node)` | Read one outcome per distinct node or look up a node from the preview. An unselected node has no entry. |
+| `report.entries()` | Iterate over `(node, result)` pairs in plan order. Each result includes `outcome` and `duration_ms`. An omitted task has no entry. |
 | `report.id()`, `report.view()`, `report.cause()` | Identify the run, inspect its graph and locate a failure, expired deadline or external interruption. |
 | `plan.render(Tree)`, `plan.render(Mermaid)`, `plan.render(Dot)` | Return a task tree or diagram source without starting tasks or printing output. |
 | `plan.preview()`, `plan.inspect()` | Preview the task tree or inspect the validated graph before execution. |
