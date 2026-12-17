@@ -128,7 +128,9 @@ async fn main {
 
 `Line` runs Git immediately and captures the commit hash. The script exports the graph as Mermaid, then `Run` executes the plan with a limit of two concurrent tasks and a 120-second timeout. If tests fail, the script skips packaging and manifest generation and exits with a nonzero status.
 
-`stage` is optional. It supplies a public label for inspection, progress and errors. Without it, `sh <+ "moon build"` and `sh[write_manifest(rev)]` use `Command` and `Function`. Keep private data out of labels.
+`sh.stage(label)` lets the synchronous `pipeline` function name each step. Labels appear in previews, progress and errors, so keep private data out of them.
+
+For default labels, declare `async fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan` and omit `stage`. The direct bindings `let Step(compile) = sh <+ "moon build"` and `let Step(manifest) = sh[write_manifest(rev)]` require an async function and use `Command` and `Function` respectively. Both steps remain deferred.
 
 ## Quick start
 
