@@ -2,6 +2,14 @@
 
 [Moonsh guide](../README.mbt.md)
 
+Moonsh treats commands and deferred functions as data. A plan can be passed to a function, composed with other plans and inspected before execution. Applications choose dependencies, resource lifetimes and error presentation. There are no built-in phases or artifact types.
+
+## Named functions
+
+`@sh.task(label, work)` builds a plan from an `async () -> Unit` closure. The equivalent binding is `let Step(p) = sh.stage(label)[work]`, or `let Step(p) = ctx[label][work]` in a synchronous builder. Only the label is taken from the stage. A closure controls its own working directory and environment. Evaluating a closure factory happens when constructing the plan. Invoking its result waits for scheduler admission.
+
+The public label appears in previews, graphs, events, reports and errors. It does not determine identity. Use `@sh.action(label, f, input)` for an already evaluated argument.
+
 ## Template lifetime
 
 Moonsh uses the compiler's `<+` interpolation callbacks. Bind each template immediately and use a separate receiver per concurrent producer. Avoid nesting writes on the same receiver. After an interrupted interpolation, construct a fresh receiver before retrying. Each use of `sh.stage("label")` or `ctx["label"]` creates an isolated writer. The script receiver's direct `sh <+` syntax requires an async function.
@@ -97,7 +105,7 @@ for output in archives {
 - `(tests + archive) & archive.refresh()` is a valid graph that fails this project rule. The independent copy has no test prerequisite.
 - `tests + validate + archive` passes through a transitive prerequisite. Reversing the order or making the two steps parallel fails.
 
-**Inspection boundary.** Library-created plans wrap immutable descriptors. `inspect()` and `view.node(p)` are async because they obtain these descriptors through the [input type](../plan.mbt). The public `Input` constructor enables the compiler to wrap a bare function in `sh[build]`. Each inspection or run resolves a hand-written `Input` once per child position in its parent descriptor, even when the parent appears more than once. Return a stable descriptor to preserve identity across inspections. To defer a function until execution, use `sh[build]` or `@sh.action`. Neither the view nor its exports retain callbacks, raw arguments, interpolations or environment values.
+**Inspection boundary.** Library-created plans wrap immutable descriptors. `inspect()` and `view.node(p)` are async because they obtain these descriptors through the [input type](../plan.mbt). The public `Input` constructor enables the compiler to wrap a bare function in `sh[build]`. Each inspection or run resolves a hand-written `Input` once per child position in its parent descriptor, even when the parent appears more than once. Return a stable descriptor to preserve identity across inspections. To defer a function until execution, use `sh[build]`, `@sh.task` or `@sh.action`. Neither the view nor its exports retain callbacks, raw arguments, interpolations or environment values.
 
 ### Export the graph
 

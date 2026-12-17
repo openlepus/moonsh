@@ -11,7 +11,25 @@
 
 **Moonsh 是面向 MoonBit 的通用任务编排 DSL。** 开发者将 Shell 命令和 MoonBit 函数组合为可复用的执行计划（`Plan`），自行定义任务及其依赖关系。Moonsh 负责依赖校验、任务调度和并发控制。
 
-[构建示例](#构建流水线示例) · [快速开始](#快速开始) · [模式匹配](#模式匹配) · [运算符与参数](#运算符与参数) · [执行控制](#执行控制)
+[计划组合](#计划组合) · [构建示例](#构建流水线示例) · [快速开始](#快速开始) · [模式匹配](#模式匹配) · [运算符与参数](#运算符与参数) · [执行控制](#执行控制)
+
+## 计划组合
+
+执行计划可以作为参数传入函数，也可以组合后作为结果返回。组合本身不会启动任务。例如，先加载一次数据集，再并发计算统计指标和构建索引，待两者完成后统一发布结果。
+
+```mbt check
+///|
+fn process_data(
+  load : @sh.Plan,
+  statistics : @sh.Plan,
+  index : @sh.Plan,
+  publish : @sh.Plan,
+) -> @sh.Plan {
+  load + (statistics & index) + publish
+}
+```
+
+每个参数都可以是单个任务或完整的子计划。[组合示例](examples/composition/README.md)展示了如何混合调度命令和函数。下面以软件构建为例，展示同一套机制在实际工作流中的用法。
 
 ![同一计划执行两次。第一次成功生成 ZIP，第二次单元测试返回退出码 2，打包步骤被跳过。](assets/workflow.gif)
 
@@ -45,7 +63,7 @@ flowchart LR
   n1["Build"]
   n2["Tests"]
   n3["API docs"]
-  n4["Source ZIP"]
+  n4["ZIP"]
   n5["Artifact manifest"]
   n0 --> n2
   n1 --> n2
@@ -72,13 +90,13 @@ fn write_manifest(rev : String) -> async () -> Unit {
 }
 
 ///|
-async fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan {
-  let Step(format) = sh <+ "moon fmt --check"
-  let Step(compile) = sh <+ "moon build --deny-warn"
-  let Step(tests) = sh <+ "moon test --deny-warn"
-  let Step(docs) = sh <+ "moon doc --target-dir _build/api"
-  let Step(zip) = sh <+ "moon package --target-dir _build/\{rev}"
-  let Step(manifest) = sh[write_manifest(rev)]
+fn pipeline(sh : @sh.Shell, rev : String) -> @sh.Plan raise {
+  let Step(format) = sh.stage("Check formatting") <+ "moon fmt --check"
+  let Step(compile) = sh.stage("Build") <+ "moon build --deny-warn"
+  let Step(tests) = sh.stage("Tests") <+ "moon test --deny-warn"
+  let Step(docs) = sh.stage("API docs") <+ "moon doc --target-dir _build/api"
+  let Step(zip) = sh.stage("ZIP") <+ "moon package --target-dir _build/\{rev}"
+  let Step(manifest) = sh.stage("Artifact manifest")[write_manifest(rev)]
 
   let verify = (format & compile) + tests
   let document = compile + docs
@@ -103,13 +121,15 @@ async fn main {
 
 `Line` 立即执行 Git 命令并读取提交哈希。脚本导出 Mermaid 依赖图后，`Run` 启动计划并等待完成。最多同时运行两个任务，整个计划限时 120 秒。测试失败时，脚本跳过打包和清单生成，以非零状态退出。
 
-上图标注了各步骤的用途。脚本导出时默认使用 `Command` 和 `Function` 标签，也可通过 `sh.stage("Source ZIP") <+ "moon package"` 为命令命名。
+`stage` 可选，用于指定计划检查、执行进度及错误信息中显示的名称。省略时，`sh <+ "moon build"` 和 `sh[write_manifest(rev)]` 的默认标签分别为 `Command` 和 `Function`。标签中应避免包含敏感信息。
 
 ## 快速开始
 
 在 Linux 上安装稳定版 MoonBit。在 Moonsh 仓库根目录执行 `moon run examples/composition`，查看并行分支的执行顺序与汇合结果。
 
-构建示例需要 **Moonsh 0.3.0 或更高版本**，并要求项目至少有一次 Git 提交。在 MoonBit 项目根目录执行 `moon add openlepus/moonsh`，将示例保存为 `tools/ci/main.mbt`，并在 `tools/ci/moon.pkg` 中声明依赖和包类型。
+使用已发布版本时，在项目根目录执行 `moon add openlepus/moonsh`，参阅[对应版本的指南](https://mooncakes.io/docs/openlepus/moonsh)。具名函数任务要求所用版本提供 `Stage::task`。如需使用本地源码，添加依赖后在两个项目的共同父目录执行 `moon work init /path/to/project /path/to/moonsh`。
+
+构建示例要求项目至少有一次 Git 提交。将示例保存为 `tools/ci/main.mbt`，并在 `tools/ci/moon.pkg` 中声明依赖和包类型。
 
 ```text
 import {
@@ -162,6 +182,7 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 
 | API | 用途 |
 | --- | --- |
+| `@sh.task(label, work)`、`let Step(p) = sh.stage(label)[work]` | 将 `async () -> Unit` 闭包定义为具名任务。闭包自行管理运行环境。 |
 | `@sh.action(label, f, input)`、`@sh.step(label, cmd)` | 将带参数的异步函数或已有命令封装为具名计划。 |
 | `@sh.context()`、`ctx["Build"] <+ "moon build"` | 在同步函数中构造命令或计划。 |
 | `sh.at(dir)`、`sh.env(vars)`、`sh.accept([0, 1])` | 为新命令设置工作目录、环境变量和允许的退出码。默认仅接受退出码 0。 |
@@ -176,7 +197,7 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 | `view.to_mermaid()`、`view.to_dot()` | 将同一依赖图导出为 Mermaid 或 Graphviz DOT 源码。 |
 | `@sh.capture(cmd, max_bytes=65536)`、`@sh.ok(cmd)` | 捕获 UTF-8 输出或判断退出码是否可接受。超过捕获上限时抛出 `OutputTooLarge`，启动失败时传播错误。 |
 
-[校验打包规则](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan)时，可将打包任务命名为 `Source ZIP`，通过 `let view = plan.inspect()` 获取依赖图。`view.find("Source ZIP")` 应至少匹配一个任务。对每个匹配项检查 `output.requires(view.node(tests))`，确保独立副本也依赖测试。
+[校验打包规则](https://github.com/openlepus/moonsh/blob/main/docs/design.md#inspect-a-selected-plan)时，可将打包任务命名为 `ZIP`，通过 `let view = plan.inspect()` 获取依赖图。`view.find("ZIP")` 应至少匹配一个任务。对每个匹配项检查 `output.requires(view.node(tests))`，确保独立副本也依赖测试。
 
 [执行报告](https://github.com/openlepus/moonsh/blob/main/docs/design.md#run-reports)区分成功（`Succeeded`）、失败（`Failed(reason)`）、启动后被取消（`Cancelled`）和已选入计划但未启动（`Skipped`）。例如，测试失败后目录中可能仍有上次生成的 ZIP，可以通过打包节点的结果判断本次是否执行了打包。
 

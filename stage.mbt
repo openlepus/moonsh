@@ -1,6 +1,6 @@
 ///|
-/// An inline writer for a single labelled command. Each use of sh["name"]
-/// gets its own buffer, even inside another interpolation on the same context.
+/// A label for a command or closure. Each command gets its own buffer,
+/// even inside another interpolation on the same context.
 struct Stage {
   context : Context
   label : String
@@ -56,6 +56,14 @@ pub impl PartResult for Step with fn emit(ctx, part) {
 ///|
 /// An inert named plan binding. Use `let Step(p) = sh["Test"] <+ "moon test"`.
 pub(all) struct Step(Plan)
+
+///|
+/// Bind a closure as a named step, as in `let Step(p) = sh.stage("Save")[save]`.
+/// The closure controls its own working directory and environment.
+#alias("_[_]")
+pub fn Stage::task(self : Stage, work : async () -> Unit) -> Step {
+  Step(task(self.label, work))
+}
 
 ///|
 pub impl StageResult for Step with fn finish(stage, part) {

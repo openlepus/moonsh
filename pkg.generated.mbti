@@ -22,6 +22,8 @@ pub fn seq(ArrayView[Input[Node]]) -> Input[Node]
 
 pub fn step(String, @process.Cmd) -> Input[Node]
 
+pub fn task(String, async () -> Unit) -> Input[Node]
+
 // Errors
 pub suberror OutputTooLarge {
   OutputTooLarge(Int32)
@@ -178,6 +180,8 @@ pub impl Mode for Spawn
 pub impl Submit for Spawn
 
 type Stage
+#alias("_[_]")
+pub fn Stage::task(Self, async () -> Unit) -> Step
 #callsite(autofill(args_loc))
 pub fn[R : StageResult] Stage::write_string(Self, String, args_loc~ : ArgsLoc) -> R raise
 #callsite(autofill(args_loc))

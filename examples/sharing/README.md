@@ -8,7 +8,7 @@
 ///|
 async fn count_starts() -> Unit {
   let mut starts = 0
-  let p = @sh.action("Count", _ => starts += 1, ())
+  let p = @sh.task("Count", () => starts += 1)
   let q = p.refresh()
   for
     (label, plan, expected) in [
