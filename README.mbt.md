@@ -36,7 +36,7 @@ async fn main {
 
 ## Quick start
 
-In a MoonBit project on Linux, run `moon add openlepus/moonsh` with the stable toolchain. Save the code above as `cmd/checks/main.mbt` and create `cmd/checks/moon.pkg` alongside it.
+In a MoonBit project on Linux, run `moon add openlepus/moonsh` with the stable toolchain. Save the code above as `examples/checks/main.mbt` and create `examples/checks/moon.pkg` alongside it.
 
 ```text
 import {
@@ -46,7 +46,7 @@ import {
 pkgtype(kind: "executable")
 ```
 
-Run `moon run cmd/checks` from the module root. You can use the same command in GitHub Actions after checkout and MoonBit setup. Moonsh supports Wasm via `moonrun` and Native.
+Run `moon run examples/checks` from the module root. You can use the same command in GitHub Actions after checkout and MoonBit setup. Moonsh supports Wasm via `moonrun` and Native.
 
 ## Choose how to run
 
@@ -93,7 +93,6 @@ Moonsh launches programs directly. Shell quoting, redirects, globbing, command s
 
 ## Examples
 
-- [Verify a documentation backup](https://github.com/openlepus/moonsh/blob/main/cmd/verify_backup/README.md)
-- [Investigate HTTP 5xx errors](https://github.com/openlepus/moonsh/blob/main/cmd/incident_report/README.md)
+- [Choose build checks from a commit and package tested sources](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
 
 [Design limits and references](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [Contributing](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)

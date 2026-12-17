@@ -36,7 +36,7 @@ async fn main {
 
 ## 快速上手
 
-在 Linux 上使用稳定版 MoonBit，在项目根目录执行 `moon add openlepus/moonsh`。将上面的代码保存为 `cmd/checks/main.mbt`，在同一目录创建 `moon.pkg`。
+在 Linux 上使用稳定版 MoonBit，在项目根目录执行 `moon add openlepus/moonsh`。将上面的代码保存为 `examples/checks/main.mbt`，在同一目录创建 `moon.pkg`。
 
 ```text
 import {
@@ -46,7 +46,7 @@ import {
 pkgtype(kind: "executable")
 ```
 
-在模块根目录运行 `moon run cmd/checks`。GitHub Actions 检出代码并安装 MoonBit 后，也可以执行同一条命令。Moonsh 支持通过 `moonrun` 运行 Wasm，也支持 Native。
+在模块根目录运行 `moon run examples/checks`。GitHub Actions 检出代码并安装 MoonBit 后，也可以执行同一条命令。Moonsh 支持通过 `moonrun` 运行 Wasm，也支持 Native。
 
 ## 选择执行方式
 
@@ -91,9 +91,8 @@ Moonsh 直接启动程序，不支持 Shell 引号、重定向、通配符展开
 - 用 `sh.at(dir)`、`sh.env(vars)`、`sh.accept([0, 1])` 设置工作目录、环境变量和允许的退出码。默认只有退出码零表示成功。
 - 捕获输出的默认上限是 65,536 字节，可通过 `@sh.capture(cmd, max_bytes=1024)` 调整。用 `@sh.ok(cmd)` 判断退出状态时，程序启动错误仍会向上传播。
 
-## 示例
+## 示例（英文）
 
-- [验证文档备份能否完整恢复](https://github.com/openlepus/moonsh/blob/main/cmd/verify_backup/README.zh-CN.md)
-- [定位 HTTP 5xx 故障](https://github.com/openlepus/moonsh/blob/main/cmd/incident_report/README.zh-CN.md)
+- [按提交选择构建检查，通过测试后再打包源码](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
 
 [设计与参考资料（英文）](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [贡献指南](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)

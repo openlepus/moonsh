@@ -1,0 +1,29 @@
+----
+import {
+  "moonbitlang/core/env",
+  "openlepus/moonsh@0.2.0" @sh,
+}
+----
+
+///|
+async fn verify(sh : @sh.Shell) -> Unit {
+  guard @env.args() is [_, archive] else { fail("Expected a source ZIP path") }
+  let @sh.Step(integrity) = sh.stage("Verify ZIP checksums") <+
+    "unzip -tq \{archive}"
+  let @sh.Run = sh[integrity]
+  let @sh.Text(listing) = sh <+ "unzip -Z1 \{archive}"
+  let files = listing.trim().split("\n").map(s => s.to_owned()).to_array()
+  let expected = [
+    "README.md", "docs/usage.md", "lib.mbt", "lib_test.mbt", "moon.mod", "moon.pkg",
+  ]
+  assert_eq(files.length(), expected.length(), msg=listing)
+  for path in expected {
+    assert_true(files.contains(path), msg=listing)
+  }
+  println("The archive contains the module, tests and guide.")
+}
+
+///|
+async fn main {
+  @sh.script <| verify
+}

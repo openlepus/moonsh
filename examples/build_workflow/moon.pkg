@@ -1,6 +1,8 @@
 import {
   "openlepus/moonsh" @sh,
-  "moonbitlang/core/string",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
 }
 
 import {

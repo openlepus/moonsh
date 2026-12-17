@@ -37,10 +37,8 @@ jobs:
       - run: moon check --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --deny-warn
       - run: moon test --target ${{ matrix.target }} --release --deny-warn
-      - name: Restore and verify a documentation backup
-        run: moon run --target ${{ matrix.target }} --deny-warn cmd/verify_backup
-      - name: Locate the route with the most HTTP 5xx responses
-        run: moon run --target ${{ matrix.target }} --deny-warn cmd/incident_report
+      - name: Preview the sample build
+        run: moon run --target ${{ matrix.target }} --deny-warn examples/build_workflow -- examples/build_workflow/sample package
 
   quality:
     name: Package and coverage
@@ -60,8 +58,12 @@ jobs:
       - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
         with:
           version: stable
-      - run: moon fmt --check . .github/scripts/*.mbtx
+      - run: moon fmt --check . .github/scripts/*.mbtx examples/build_workflow/sample/tools/*.mbtx
       - run: moon run --deny-warn .github/scripts/examples.mbtx
+      - name: Exercise the checkout's build workflow in a temporary Git repository
+        run: moon run --deny-warn .github/scripts/build_workflow.mbtx
+      - name: Verify a source archive using published Moonsh
+        run: moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published
       - run: moon info && git diff --exit-code -- '*.mbti'
       - name: Measure line coverage
         run: |

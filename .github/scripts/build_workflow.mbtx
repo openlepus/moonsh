@@ -1,0 +1,167 @@
+----
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/env",
+}
+----
+
+///|
+async fn git(project : String, args : Array[String]) -> Unit {
+  @process.run("git", args, cwd=project) |> ignore
+}
+
+///|
+async fn commit(project : String, message : String) -> Unit {
+  git(project, ["add", "."])
+  git(project, [
+    "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c",
+    "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", message,
+  ])
+}
+
+///|
+/// Run the same executable package as a developer in the checkout.
+async fn workflow(
+  project : String,
+  mode : String,
+  run~ : Bool = true,
+  expected_error? : String,
+) -> String {
+  let args = [
+    "run", "--deny-warn", "examples/build_workflow", "--", project, mode,
+  ]
+  if run {
+    args.push("--run")
+  }
+  let result = @process.run(
+    "moon",
+    args,
+    stdout=Collect,
+    stderr=DuplicateStdout,
+    accepted_exit_code=_ => true,
+  )
+  let log = result.stdout_text()
+  match expected_error {
+    Some(label) => {
+      guard result.exit_code != 0 && log.contains(label) else {
+        fail("Expected failure in \{label}\n\{log}")
+      }
+    }
+    None => {
+      guard result.exit_code == 0 else {
+        fail("Failed \{mode} workflow\n\{log}")
+      }
+    }
+  }
+  log
+}
+
+///|
+async fn check_selection(
+  project : String,
+  message : String,
+  docs~ : Bool = false,
+) -> Unit {
+  commit(project, message)
+  let log = workflow(project, "changed")
+  assert_true(log.contains("Check guide link"))
+  assert_true(log.contains("Executing plan (jobs=2)"))
+  for label in ["Formatting", "Build library", "Unit tests", "passed: 1"] {
+    assert_eq(log.contains(label), !docs, msg="\{message}\n\{log}")
+  }
+  assert_false(log.contains("Source archive"))
+  println("\{message} → " + (if docs { "guide only" } else { "full CI" }))
+}
+
+///|
+async fn check_history(project : String, root : String) -> Unit {
+  let unavailable = workflow(project, "changed", expected_error="git rev-parse")
+  assert_false(unavailable.contains("Executing plan"))
+  git(project, ["init", "-q", "-b", "example"])
+  let no_head = workflow(project, "changed", expected_error="git diff-tree")
+  assert_false(no_head.contains("Executing plan"))
+  check_selection(project, "Initial commit with code")
+  @fs.write_text(
+    project + "/docs/usage.md",
+    "\nUse the exact version.\n",
+    append=true,
+  )
+  check_selection(project, "Guide update", docs=true)
+  @fs.write_text(project + "/lib.mbt", "// Keep the extension.\n", append=true)
+  check_selection(project, "Source update")
+  @fs.write_text(project + "/README.md", "\nSee the guide.\n", append=true)
+  @fs.write_text(project + "/lib.mbt", "// Keep the version.\n", append=true)
+  check_selection(project, "Mixed update")
+  check_selection(project, "Empty commit")
+  @fs.write_text(project + "/release notes.md", "Release notes\n")
+  check_selection(project, "Path with a space")
+  git(project, ["mv", "-f", "README.md", "release notes.md"])
+  commit(project, "Move the README out of the allowlist")
+  git(project, ["mv", "release notes.md", "README.md"])
+  check_selection(project, "Move a file into the documentation allowlist")
+  @fs.write_text(project + "/README.md", "\nRead the guide.\n", append=true)
+  check_selection(project, "README update", docs=true)
+  let shallow = root + "/shallow"
+  git(root, ["clone", "-q", "--depth=1", "--no-local", project, shallow])
+  assert_true(workflow(shallow, "changed").contains("Unit tests"))
+}
+
+///|
+async fn check_failures(project : String, archive : String) -> Unit {
+  let previous = @fs.read_binary(archive)
+  for
+    (file, old, replacement, label) in [
+      ("lib.mbt", "-> String", "-> Int32", "Build library"),
+      ("lib_test.mbt", "widget-0.1.0.zip", "widget-0.2.0.zip", "Unit tests"),
+    ] {
+    let path = project + "/" + file
+    let original = @fs.read_text(path)
+    @fs.write_text(path, original.replace(old~, new=replacement))
+    let log = workflow(project, "package", expected_error="\{label} exited")
+    assert_false(log.contains("Creating source archive"))
+    assert_true(@fs.read_binary(archive) == previous)
+    @fs.write_text(path, original)
+    println("\{label} failed before packaging. Previous archive preserved.")
+  }
+}
+
+///|
+async fn main {
+  let root = @fs.tmpdir(prefix="moonsh-workflow")
+  defer @fs.remove(root, recursive=true)
+  let project = root + "/sample project"
+  let sample = "examples/build_workflow/sample"
+  @process.run("cp", ["-R", sample, project]) |> ignore
+  if @fs.exists(project + "/_build") {
+    @fs.remove(project + "/_build", recursive=true)
+  }
+  let archive = project + "/_build/publish/demo-release_name-0.1.0.zip"
+  if @env.args() is [_, "--published"] {
+    workflow(project, "package") |> ignore
+    @process.run("moon", [
+      "run",
+      "--deny-warn",
+      project + "/tools/verify_archive.mbtx",
+      "--",
+      archive,
+    ])
+    |> ignore
+    return
+  }
+  let preview = workflow(project, "package", run=false)
+  assert_true(preview.contains("within 60000 ms"))
+  assert_true(preview.contains("parallel"))
+  assert_true(preview.contains("sequence"))
+  assert_false(preview.contains("Executing plan"))
+  assert_false(@fs.exists(project + "/_build"))
+  check_history(project, root)
+  let quick = workflow(project, "quick")
+  assert_true(quick.contains("Formatting") && quick.contains("Build library"))
+  assert_false(
+    quick.contains("Check guide link") || quick.contains("Unit tests"),
+  )
+  let success = workflow(project, "package")
+  assert_true(success.contains("Creating source archive"))
+  check_failures(project, archive)
+}

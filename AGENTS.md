@@ -6,8 +6,8 @@ Changes accumulate on `main`. Merging a PR runs CI only. Use the [on-demand Rele
 
 Use stable MoonBit on Linux. Keep nightly confined to the LLVM compatibility job. Use `.mbtx` for MoonBit automation. Keep commands, plans and the script receiver in the root package. Use a single plan type for labelled commands, functions and composition. Put black-box tests in `*_test.mbt` alongside the package they exercise.
 
-Keep the root guides focused on a short demo and usage. Link to each walkthrough in its `cmd/` directory. Keep the English and Simplified Chinese README files and walkthroughs in sync with the source. Maintain one [design document](docs/design.md) in English. Keep priorities, sequencing and proposals for future work in GitHub Projects.
+Keep the root guides focused on a short demo and usage. Link to each walkthrough in its `examples/` directory. Maintain the root README in English and Simplified Chinese. Keep a single English README.md per example and link to it from both root guides. Maintain one [design document](docs/design.md) in English. Keep priorities, sequencing and proposals for future work in GitHub Projects.
 
 Preserve argument boundaries, lazy plans, shared job limits and cancellation cleanup. Keep user-supplied arguments out of previews and stage diagnostics. Cover behavior changes with assertions in black-box tests.
 
-Run the checks in CONTRIBUTING.md, including coverage. Finish with `moon info && moon fmt`, format standalone scripts with `moon fmt .github/scripts/*.mbtx`, and review generated interface changes.
+Run the checks in CONTRIBUTING.md, including coverage. Finish with `moon info && moon fmt`, format standalone scripts with `moon fmt .github/scripts/*.mbtx examples/build_workflow/sample/tools/*.mbtx`, and review generated interface changes.
