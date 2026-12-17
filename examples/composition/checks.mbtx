@@ -1,0 +1,22 @@
+----
+import {
+  "openlepus/moonsh@0.3.0" @sh,
+}
+----
+
+///|
+using @sh {type Step}
+
+///|
+async fn build(sh : @sh.Shell) -> Unit {
+  let Step(compile) = sh <+ "moon build"
+  let Step(tests) = sh <+ "moon test"
+  let Step(docs) = sh <+ "moon doc --target-dir _build/api"
+
+  let @sh.Run = sh[compile + (tests & docs)]
+}
+
+///|
+async fn main {
+  @sh.script(build)
+}

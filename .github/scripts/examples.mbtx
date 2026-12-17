@@ -81,6 +81,16 @@ async fn main {
   let en = @fs.read_text("README.mbt.md")
   let zh = @fs.read_text("README.zh-CN.md")
   let root = paired_examples(en, zh, ".")
+  let script = @fs.read_text("examples/composition/checks.mbtx")
+  guard script
+    .split("///|")
+    .any(part => {
+      let code = part.trim()
+      code.has_prefix("async fn build(") &&
+      root.contains("```moonbit nocheck\n///|\n\{code}")
+    }) else {
+    fail("Keep the opening example in sync with checks.mbtx")
+  }
   let order = example("composition", "").trim_end().to_owned()
   assert_true(
     order == "Start\nLeft\nRight\nJoined" ||

@@ -241,7 +241,10 @@ async fn check_failures(project : String, archive : String) -> Unit {
 /// Compile the root guide against this checkout and run it on the same
 /// isolated Git fixture as the full build workflow.
 async fn check_readme(root : String, project : String) -> Unit {
-  let guide = @fs.read_text("README.mbt.md")
+  guard @fs.read_text("README.mbt.md").split_once("## Example build pipeline")
+    is Some((_, guide)) else {
+    fail("Missing README build pipeline")
+  }
   fn block(language : String) -> String raise {
     guard guide.split_once("```\{language}\n") is Some((_, rest)) &&
       rest.split_once("\n```") is Some((code, _)) else {
@@ -324,6 +327,9 @@ async fn main {
   let archive = project + "/_build/publish/demo-release_name-0.1.0.zip"
   if @env.args() is [_, "--published"] {
     // Verify the published dependency without compiling the checkout's example.
+    let script = @fs.read_text("examples/composition/checks.mbtx")
+    @fs.write_text(project + "/tools/checks.mbtx", script)
+    checked("moon", ["run", "--deny-warn", "tools/checks.mbtx"], cwd=project)
     checked("moon", ["package"], cwd=project)
     checked("moon", [
       "run",
