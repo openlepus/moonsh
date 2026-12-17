@@ -49,6 +49,9 @@ jobs:
         with:
           package_json_file: .github/release/package.json
       - run: pnpm --dir .github/release install --frozen-lockfile --ignore-scripts
+      - name: Refresh the Mooncakes index for the packaging script
+        if: github.event.inputs.dry_run == 'false'
+        run: moon update
       - name: Verify the checked commit is still current
         env:
           GH_TOKEN: ${{ github.token }}
