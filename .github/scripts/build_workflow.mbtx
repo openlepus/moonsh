@@ -8,8 +8,19 @@ import {
 ----
 
 ///|
+/// Core accepts every normal exit code unless the caller restricts it.
+async fn checked(
+  program : String,
+  args : Array[String],
+  cwd? : StringView,
+) -> Unit {
+  @process.run(program, args, cwd?, accepted_exit_code=code => code == 0)
+  |> ignore
+}
+
+///|
 async fn git(project : String, args : Array[String]) -> Unit {
-  @process.run("git", args, cwd=project) |> ignore
+  checked("git", args, cwd=project)
 }
 
 ///|
@@ -249,12 +260,13 @@ async fn check_readme(root : String, project : String) -> Unit {
   )
   commit(project, "Add the README build script")
   let checkout = @env.current_dir().unwrap()
-  @process.run("moon", ["work", "init", project, checkout], cwd=root) |> ignore
+  checked("moon", ["work", "init", project, checkout], cwd=root)
   let rev = @process.run(
       "git",
       ["rev-parse", "--short", "HEAD"],
       cwd=project,
       stdout=Collect,
+      accepted_exit_code=code => code == 0,
     )
     .stdout_text()
     .trim()
@@ -290,10 +302,11 @@ async fn check_readme(root : String, project : String) -> Unit {
     ["run", "--deny-warn", "tools/ci"],
     cwd=project,
     stdout=Collect,
+    accepted_exit_code=code => code == 0,
   )
   let graph = result.stdout_text()
   assert_true(graph.contains(block("mermaid")), msg=graph)
-  @process.run("unzip", ["-tq", archive]) |> ignore
+  checked("unzip", ["-tq", archive])
   let expected : Json = { "commit": Json(rev), "files": [Json(filename)] }
   assert_eq(@json.parse(@fs.read_text(manifest)), expected)
 }
@@ -304,22 +317,21 @@ async fn main {
   defer @fs.remove(root, recursive=true)
   let project = root + "/sample project"
   let sample = "examples/build_workflow/sample"
-  @process.run("cp", ["-R", sample, project]) |> ignore
+  checked("cp", ["-R", sample, project])
   if @fs.exists(project + "/_build") {
     @fs.remove(project + "/_build", recursive=true)
   }
   let archive = project + "/_build/publish/demo-release_name-0.1.0.zip"
   if @env.args() is [_, "--published"] {
     // Verify the published dependency without compiling the checkout's example.
-    @process.run("moon", ["package"], cwd=project) |> ignore
-    @process.run("moon", [
+    checked("moon", ["package"], cwd=project)
+    checked("moon", [
       "run",
       "--deny-warn",
       project + "/tools/verify_archive.mbtx",
       "--",
       archive,
     ])
-    |> ignore
     return
   }
   let preview = workflow(project, "package", flags=[])
@@ -377,7 +389,7 @@ async fn main {
     success.contains("[5/5] Source archive · succeeded"),
     msg=success,
   )
-  @process.run("unzip", ["-tq", archive]) |> ignore
+  checked("unzip", ["-tq", archive])
   check_failures(project, archive)
   check_readme(root, project)
 }

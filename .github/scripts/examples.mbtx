@@ -61,7 +61,9 @@ async fn example(name : String, mode : String) -> String {
     args.push("--")
     args.push(mode)
   }
-  let result = @process.run("moon", args, stdout=Collect)
+  let result = @process.run("moon", args, stdout=Collect, accepted_exit_code=code => {
+    code == 0
+  })
   let text = result.stdout_text()
   if coverage {
     guard text.split_once("----- BEGIN MOONBIT COVERAGE -----")
