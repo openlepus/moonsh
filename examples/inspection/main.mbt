@@ -15,32 +15,54 @@ fn connect(
 }
 
 ///|
+priv suberror EmptyInput
+
+///|
 fn stage(label : String) -> Plan {
-  @sh.action(label, _ => fail("Unexpected execution of " + label), ())
+  @sh.task(label, () => println(label))
 }
 
 ///|
-async fn render(args : Array[String]) -> String {
-  let input = stage("Input")
-  let shared = stage("Shared")
-  let left = stage("Left")
-  let right = stage("Right")
-  let join = stage("Join")
-  let plan = connect(input, shared, left, right, join)
-  let view = plan.inspect()
-  assert_eq(view.node(shared).occurrences().length(), 2)
-  assert_true(view.node(left).requires(view.node(input)))
-  assert_false(view.node(right).requires(view.node(input)))
-  assert_true(view.node(join).requires(view.node(shared)))
+fn select(args : Array[String]) -> @sh.PlanFormat? raise {
   match args {
-    [_] | [_, "mermaid"] => view.to_mermaid()
-    [_, "dot"] => view.to_dot()
-    [_, "tree"] => plan.preview()
-    _ => fail("Choose mermaid, dot or tree")
+    [_] | [_, "mermaid"] => Some(Mermaid)
+    [_, "dot"] => Some(Dot)
+    [_, "tree"] => Some(Tree)
+    [_, "run"] | [_, "run", _] => None
+    _ => fail("Choose mermaid, dot, tree or run")
   }
 }
 
 ///|
+async fn present(plan : Plan, format : @sh.PlanFormat?, jobs~ : Int32) -> Unit {
+  if format is Some(output) {
+    println(plan.render(output))
+    return
+  }
+  plan.run(jobs~) catch {
+    @sh.ActionFailed(label, EmptyInput) =>
+      raise Failure("\{label} requires a value")
+    e => raise e
+  }
+}
+
+///|
+fn workflow(value : String) -> Plan {
+  let input = @sh.task("Input", () => {
+    guard !value.is_empty() else { raise EmptyInput }
+    println("Input")
+  })
+  let shared = stage("Shared")
+  let left = stage("Left")
+  let right = stage("Right")
+  let join = stage("Join")
+  connect(input, shared, left, right, join)
+}
+
+///|
 async fn main {
-  println(render(@env.args()))
+  let args = @env.args()
+  let format = select(args)
+  let value = if args is [_, "run", value] { value } else { "sample" }
+  present(workflow(value), format, jobs=2)
 }

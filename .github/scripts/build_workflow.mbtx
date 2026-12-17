@@ -338,7 +338,7 @@ async fn main {
     preview.contains(" · running") || preview.contains("Run report"),
   )
   let dot = workflow(project, "package", flags=["--dot"])
-  assert_true(dot.has_prefix("digraph build {"), msg=dot)
+  assert_true(dot.has_prefix("digraph plan {"), msg=dot)
   assert_true(dot.trim_end().has_suffix("}"), msg=dot)
   assert_true(dot.contains("Source archive") && dot.contains("n3 -> n4"))
   assert_false(dot.contains("Run report"))

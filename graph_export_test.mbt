@@ -7,7 +7,7 @@ fn check_graph(
   edges : Array[(Int32, Int32)],
 ) -> Unit raise {
   let mermaid = ["flowchart LR"]
-  let dot = ["digraph build {", "  rankdir=LR", "  node [shape=box]", "}"]
+  let dot = ["digraph plan {", "  rankdir=LR", "  node [shape=box]", "}"]
   for i, caption in captions {
     mermaid.push("  n\{i}[\"\{caption}\"]")
     dot.push("  n\{i} [label=\"\{caption}\"]")
@@ -138,7 +138,7 @@ async test "quoted labels cannot break out of a node or add directives" {
   assert_eq(
     view.to_dot(),
     (
-      #|digraph build {
+      #|digraph plan {
       #|  rankdir=LR
       #|  node [shape=box]
       #|  n0 [label="发布🌙 \"x\"] --> n9\n\\N & <b>#34; %%{init:}\n`$$` �"]

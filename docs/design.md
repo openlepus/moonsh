@@ -10,6 +10,14 @@ Moonsh treats commands and deferred functions as data. A plan can be passed to a
 
 The public label appears in previews, graphs, events, reports and errors. It does not determine identity. Use `@sh.action(label, f, input)` for an already evaluated argument.
 
+## Plan-time analysis
+
+A higher-order function can validate configuration and choose a closure before returning it. For example, the [guide](../README.mbt.md#example-build-pipeline) checks a revision and computes a destination while constructing the plan. The closure performs filesystem operations only during execution.
+
+To make a decision visible in the dependency graph, select **plans** before composing them. In [the data example](../README.mbt.md#plan-composition), the presence of an index changes the prerequisites of publication. Omitting the index removes its node entirely. This differs from a selected task that the scheduler skips after a failure.
+
+Inspection checks the resulting graph, including cycles, scope conflicts and prerequisite relationships. It cannot infer the behavior of a closure or predict results produced during execution. A factory is ordinary MoonBit code and runs even when the caller only requests a preview. Keep it free of resource acquisition and other external effects when previews must be inert.
+
 ## Template lifetime
 
 Moonsh uses the compiler's `<+` interpolation callbacks. Bind each template immediately and use a separate receiver per concurrent producer. Avoid nesting writes on the same receiver. After an interrupted interpolation, construct a fresh receiver before retrying. Each use of `sh.stage("label")` or `ctx["label"]` creates an isolated writer. The script receiver's direct `sh <+` syntax requires an async function.
@@ -55,6 +63,8 @@ Each call to `refresh()` returns a lazy plan. Map each original node to one new 
 **Validate the complete graph.** Reject self-dependencies (`p + p`), cycles (`check + format + check`) and incompatible deadline or cancellation scopes before any step starts. Inspection and execution identify the same problem using public labels. Suggest `check.refresh()` for the second check. Give both references a common deadline with `(p & p).within(ms)`. Reject ambiguous ownership in `p.within(ms) & p` or use an independent copy for the second branch.
 
 ### Inspect a selected plan
+
+Use `plan.render(Tree)`, `plan.render(Mermaid)` or `plan.render(Dot)` for text. Each option reuses the corresponding preview or graph exporter. No task runs and no output is written. Use `plan.inspect()` for queries or to export both diagrams from one validated view. Execution still goes through `plan.run(...)` or the shell receiver. The [inspection example](../examples/inspection/README.md#share-the-decision-at-the-application-boundary) maps its own input to a format and handles an application-specific failure.
 
 The occurrence tree describes **containment**. The directed acyclic graph (DAG) describes **precedence** between execution nodes. Inspection exposes both in a single view.
 
