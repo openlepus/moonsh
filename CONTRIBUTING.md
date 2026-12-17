@@ -33,6 +33,7 @@ Moonsh follows the [MoonBit module layout](https://docs.moonbitlang.com/en/stabl
 | `examples/composition/` | Pass reusable plans to a function that forks and joins branches |
 | `examples/sharing/` | Compare execution counts for shared steps and independent copies |
 | `examples/inspection/` | Inspect a plan and export its graph as Mermaid or Graphviz DOT |
+| `examples/selection/` | Compare plan membership with completed, omitted and skipped tasks |
 | `examples/build_workflow/` | Select checks from a Git commit and package a tested sample module |
 | `docs/` | [DSL design, terminology and references](docs/design.md) in English only |
 | `.github/scripts/` | Standalone MoonBit scripts for CI and release automation |
@@ -54,6 +55,8 @@ moon run --deny-warn examples/composition
 moon run --deny-warn examples/sharing
 moon run --deny-warn examples/inspection -- tree
 moon run --deny-warn examples/inspection -- dot
+moon run --deny-warn examples/selection
+moon run --deny-warn examples/selection -- --summary
 moon run --deny-warn .github/scripts/examples.mbtx
 moon run --deny-warn .github/scripts/build_workflow.mbtx
 moon run --deny-warn .github/scripts/build_workflow.mbtx -- --published

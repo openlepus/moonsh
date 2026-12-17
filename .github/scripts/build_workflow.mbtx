@@ -354,7 +354,6 @@ async fn check_failures(project : String, archive : String) -> Unit {
 /// Compile the full walkthrough against this checkout and run it on the same
 /// isolated Git fixture as the full build workflow.
 async fn check_readme(root : String, project : String) -> Unit {
-  let root_guide = @fs.read_text("README.mbt.md")
   guard @fs.read_text("examples/build_workflow/README.md").split_once(
       "## Generate an artifact manifest",
     )
@@ -371,15 +370,6 @@ async fn check_readme(root : String, project : String) -> Unit {
   let ci = project + "/tools/ci"
   @fs.mkdir(ci)
   let script = block("moonbit nocheck")
-  guard script
-    .split("///|")
-    .any(part => {
-      let code = part.trim()
-      code.has_prefix("fn pipeline(") &&
-      root_guide.contains("```moonbit nocheck\n///|\n\{code}\n```")
-    }) else {
-    fail("Keep the README pipeline in sync with the full example")
-  }
   @fs.write_text(ci + "/main.mbt", script)
   @fs.write_text(ci + "/moon.pkg", block("text"))
   @fs.write_text(
@@ -456,7 +446,10 @@ async fn main {
     let script = @fs.read_text("examples/composition/checks.mbtx")
     @fs.write_text(project + "/tools/checks.mbtx", script)
     checked("moon", ["run", "--deny-warn", "tools/checks.mbtx"], cwd=project)
-    checked("moon", ["package"], cwd=project)
+    let manifest = @fs.read_text(project + "/_build/manifest.json")
+    assert_eq(@json.parse(manifest), {
+      "files": ["demo-release_name-0.1.0.zip"],
+    })
     checked("moon", [
       "run",
       "--deny-warn",

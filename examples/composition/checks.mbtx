@@ -1,5 +1,6 @@
 ----
 import {
+  "moonbitlang/core/async/fs",
   "openlepus/moonsh@0.3.0" @sh,
 }
 ----
@@ -8,12 +9,24 @@ import {
 using @sh {type Step}
 
 ///|
+fn write_manifest(out : String) -> async () -> Unit {
+  () => {
+    let files = @fs.readdir("\{out}/publish", sort=true)
+    let manifest : Json = { "files": Json(files) }
+    @fs.write_text("\{out}/manifest.json", manifest.stringify())
+  }
+}
+
+///|
 async fn build(sh : @sh.Shell) -> Unit {
   let Step(compile) = sh <+ "moon build"
   let Step(tests) = sh <+ "moon test"
   let Step(docs) = sh <+ "moon doc --target-dir _build/api"
+  let Step(archive) = sh <+ "moon package"
+  let Step(manifest) = sh[write_manifest("_build")]
 
-  let @sh.Run = sh[compile + (tests & docs)]
+  let plan = compile + (tests & docs) + archive + manifest
+  let @sh.Run = sh[plan]
 }
 
 ///|
