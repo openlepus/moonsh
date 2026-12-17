@@ -54,6 +54,8 @@ Run report
 
 A shared task can appear in several branches. It has one timer and counts once. Skipped tasks appear in the final report without a duration. Timers exclude queue time and freeze after cleanup. The scheduler propagates errors after delivering the report.
 
+If the output pipe stalls during the final report, Moonsh waits up to five seconds before warning on stderr. The task result is preserved even if the console cannot display the full report.
+
 ## Follow command output
 
 **Tree** redraws a bounded view on stdout. Stderr lines carry a distinct `stderr` marker. Each task owns its output by identity, even when labels match. Only the first occurrence of a shared task shows its logs. No keyboard input is required.

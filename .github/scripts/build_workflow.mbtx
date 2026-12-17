@@ -1,5 +1,6 @@
 ----
 import {
+  "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
@@ -349,6 +350,51 @@ async fn check_failures(project : String, archive : String) -> Unit {
 }
 
 ///|
+/// Require progress before sending input, and a live log before EOF.
+/// Reading a completed transcript alone would accept fully buffered output.
+async fn check_console_pipe(project : String) -> Unit {
+  let dir = project + "/tools/pipe"
+  @fs.mkdir(dir)
+  let pkg =
+    #|import {
+    #|  "openlepus/moonsh" @sh,
+    #|  "openlepus/moonsh/console",
+    #|}
+    #|pkgtype(kind: "executable")
+  let source =
+    #|async fn main {
+    #|  let task : @sh.Plan = @sh.context()["Echo"] <+ "cat"
+    #|  task.run(reporter=@console.plain)
+    #|}
+  @fs.write_text(dir + "/moon.pkg", pkg)
+  @fs.write_text(dir + "/main.mbt", source)
+  for target in ["native", "wasm"] {
+    @async.with_task_group(group => {
+      let child = @process.spawn(
+        group,
+        "moon",
+        ["run", "--deny-warn", "--target", target, "tools/pipe"],
+        cwd=project,
+        stdin=FeedFromParent,
+        stdout=Collect,
+        accepted_exit_code=code => code == 0,
+      )
+      defer child.stdin.close()
+      let output = child.stdout.text
+      @async.with_timeout(30000, () => {
+        assert_true(output.read_line() is Some("[0/1] Echo · running"))
+        child.stdin.write(b"hello\n")
+        assert_true(output.read_line() is Some("[Echo] hello"))
+        child.stdin.close()
+        let tail = output.read_all()
+        assert_true(tail.has_prefix("[1/1] Echo · succeeded  "), msg=tail)
+        assert_true(tail.contains("\nRun report\n  Echo: succeeded"), msg=tail)
+      })
+    })
+  }
+}
+
+///|
 /// Compile the full walkthrough against this checkout and run it on the same
 /// isolated Git fixture as the full build workflow.
 async fn check_readme(root : String, project : String) -> Unit {
@@ -486,4 +532,5 @@ async fn main {
   checked("unzip", ["-tq", archive])
   check_failures(project, archive)
   check_readme(root, project)
+  check_console_pipe(project)
 }

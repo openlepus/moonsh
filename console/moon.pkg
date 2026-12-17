@@ -5,13 +5,10 @@ import {
   "moonbitlang/core/async/process",
   "moonbitlang/core/async/stdio",
   "moonbitlang/core/env",
+  "moonbitlang/core/queue",
   "moonbitlang/core/string",
 }
 
 import {
   "moonbitlang/core/test",
 } for "wbtest"
-
-options(
-  "native-stub": [ "flush.c" ],
-)

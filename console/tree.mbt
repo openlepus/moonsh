@@ -190,7 +190,7 @@ fn live_tree(
   recheck? : async () -> TreeSize? noraise,
 ) -> @sh.Listener {
   guard display.active == 0 else { return display.plain(run) }
-  display.begin(live=true)
+  display.begin(run, live=true)
   let total = run.view().nodes().length()
   let mut finished = 0
   // Align timers once, keeping the unpadded labels in the plan and preview.
@@ -205,8 +205,6 @@ fn live_tree(
   let plain_output = log_writer(display, run)
   let events : Map[@sh.NodeId, @sh.Progress] = Map([])
   fn draw(report : @sh.RunReport?) -> Unit {
-    // Live writes are synchronous. An overlapping console switches the
-    // display to Plain before it can start writing to a descriptor.
     let title = if report is Some(_) { "Run report" } else { "Running" }
     let lines = [tint("1", title) + tint("90", "   jobs=\{run.jobs()}")]
     let reason = match report {
@@ -246,14 +244,14 @@ fn live_tree(
     lines[0] = "\u001b[?7l" + lines[0]
     let frame = lines.map(line => "\r\u001b[K" + line).join("\n")
     // A folded panel leaves surplus rows. Clear only those rows, then
-    // return to the last visible row before println advances the cursor.
+    // return to the last visible row before the trailing newline.
     let surplus = height - lines.length()
     let clear = if surplus > 0 {
       "\n\r\u001b[K".repeat(surplus) + "\u001b[\{surplus}A"
     } else {
       ""
     }
-    (display.write)(rewind + frame + clear + "\u001b[?7h")
+    display.pending.push(rewind + frame + clear + "\u001b[?7h")
     display.height = if report is None { lines.length() } else { 0 }
   }
   @sh.listener(
@@ -269,6 +267,7 @@ fn live_tree(
         // Show the first output promptly. Subsequent bursts share clock
         // refreshes so a noisy process cannot force a redraw per line.
         draw(None)
+        display.drain()
       }
     },
     on_progress=(node, event) => {
@@ -318,6 +317,7 @@ fn live_tree(
         }
         if display.live {
           draw(None)
+          display.drain()
         }
       }
     },
