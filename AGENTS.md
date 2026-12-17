@@ -1,6 +1,8 @@
 # Working on Moonsh
 
-Read [the API guide](README.mbt.md) and [the contribution guide](CONTRIBUTING.md). Track the outcome and acceptance criteria in a Moonsh issue. Fetch `origin/main` and branch from it using `<type>/<short-description>`, for example `feat/3-compose-tasks` or `ci/5-batch-releases`. Follow the [branch naming rules](CONTRIBUTING.md#development-branches). Use the repository-local author identity and Conventional Commits. Target `main`, keep the branch current, resolve reviews and wait for Required checks before squash merging. Never push directly to `main`.
+Read [the API guide](README.mbt.md) and [the contribution guide](CONTRIBUTING.md). Track the outcome and acceptance criteria in a Moonsh issue. Fetch `origin/main` and branch from it using `<type>/<short-description>`, for example `feat/3-compose-tasks` or `ci/5-batch-releases`. Follow the [branch naming rules](CONTRIBUTING.md#development-branches). Use the repository-local author identity and Conventional Commits. Target `main`, keep the branch current, resolve reviews and wait for Required checks on the latest revision. Never push directly to `main`.
+
+Choose the [merge method](CONTRIBUTING.md#choose-a-merge-method) by outcome. Default to **Squash and merge** for a single change. For multiple independent changes in one PR, use **Rebase and merge** to preserve their release notes. Keep a clear Conventional Commit for each change and consolidate intermediate fixes before review.
 
 Changes accumulate on `main`. Merging a PR runs CI only. Use the [on-demand Release workflow](CONTRIBUTING.md#publish-a-batch) on `main` when a maintainer requests a preview or release. Keep dry run enabled for previews. Only disable it with explicit authorization to publish. Leave version calculation, tags and publication to the workflow.
 

@@ -28,9 +28,12 @@ async fn workflow(
   run~ : Bool = true,
   expected_error? : String,
 ) -> String {
-  let args = [
-    "run", "--deny-warn", "examples/build_workflow", "--", project, mode,
-  ]
+  let args = ["run", "--deny-warn"]
+  let coverage = @env.args() is [_, "--coverage"]
+  if coverage {
+    args.push("--enable-coverage")
+  }
+  args.append(["examples/build_workflow", "--", project, mode])
   if run {
     args.push("--run")
   }
@@ -51,6 +54,9 @@ async fn workflow(
     None => {
       guard result.exit_code == 0 else {
         fail("Failed \{mode} workflow\n\{log}")
+      }
+      if coverage {
+        @fs.write_text("_build/moonbit_coverage_workflow.txt", log, append=true)
       }
     }
   }
@@ -127,6 +133,53 @@ async fn check_failures(project : String, archive : String) -> Unit {
 }
 
 ///|
+/// Compile the root guide against this checkout and run it on the same
+/// isolated Git fixture as the full build workflow.
+async fn check_readme(root : String, project : String) -> Unit {
+  let guide = @fs.read_text("README.mbt.md")
+  fn block(language : String) -> String raise {
+    guard guide.split_once("```\{language}\n") is Some((_, rest)) &&
+      rest.split_once("\n```") is Some((code, _)) else {
+      fail("Missing README code block for " + language)
+    }
+    code.to_owned() + "\n"
+  }
+  let ci = project + "/tools/ci"
+  @fs.mkdir(ci)
+  @fs.write_text(ci + "/main.mbt", block("moonbit nocheck"))
+  @fs.write_text(ci + "/moon.pkg", block("text"))
+  @fs.write_text(
+    project + "/moon.mod",
+    "\nimport {\n  \"openlepus/moonsh@0.1.0\",\n}\n",
+    append=true,
+  )
+  commit(project, "Add the README build script")
+  let checkout = @env.current_dir().unwrap()
+  @process.run("moon", ["work", "init", project, checkout], cwd=root) |> ignore
+  let rev = @process.run(
+      "git",
+      ["rev-parse", "--short", "HEAD"],
+      cwd=project,
+      stdout=Collect,
+    )
+    .stdout_text()
+    .trim()
+    .to_owned()
+  let result = @process.run(
+    "moon",
+    ["run", "--deny-warn", "tools/ci"],
+    cwd=project,
+    stdout=Collect,
+  )
+  assert_true(
+    result.stdout_text().contains(block("mermaid")),
+    msg="Regenerate the root README graph from tools/ci",
+  )
+  let archive = project + "/_build/\{rev}/publish/demo-release_name-0.1.0.zip"
+  @process.run("unzip", ["-tq", archive]) |> ignore
+}
+
+///|
 async fn main {
   let root = @fs.tmpdir(prefix="moonsh-workflow")
   defer @fs.remove(root, recursive=true)
@@ -164,4 +217,5 @@ async fn main {
   let success = workflow(project, "package")
   assert_true(success.contains("Creating source archive"))
   check_failures(project, archive)
+  check_readme(root, project)
 }

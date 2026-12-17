@@ -1,0 +1,5 @@
+import {
+  "openlepus/moonsh" @sh,
+}
+
+pkgtype(kind: "executable")

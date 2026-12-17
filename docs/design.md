@@ -22,9 +22,9 @@ The parser supports a small command language. It does not evaluate arbitrary she
 
 ## Plan identity and inspection
 
-**Published behavior (v0.2.0).** The [scheduler](../schedule.mbt) traverses a [tree](../plan.mbt). Each occurrence can run. With a successful single step `p`, `p & p` runs twice. Each submission has its own job budget. Nested groups share it. A pipeline or MoonBit action occupies one slot. A deadline starts on entry to a subtree and includes time waiting for a slot.
+The [graph builder](../graph.mbt) resolves all occurrences and validates the complete plan before preview, inspection or execution. The [scheduler](../schedule.mbt) uses that graph to determine when each step is eligible.
 
-**Proposed contract.** [Sharing by default](https://github.com/openlepus/moonsh/issues/20) changes how many times a repeated step executes. Use `refresh()` for independent work. Inspection and execution must agree on the same graph. The examples below describe the proposed API and cannot run on v0.2.0.
+Each submission has its own job budget. Nested groups share it. A pipeline or MoonBit action occupies one slot. Waiting for a prerequisite or for an already running node uses no slot. A deadline starts on entry to its subtree and includes time waiting for a slot.
 
 ### Share dependencies within a run
 
@@ -44,13 +44,13 @@ Each call to `refresh()` returns a lazy plan. Map each original node to one new 
 
 **Collect dependencies before starting work (fan-in).** In `(a + c) & (b + c)`, the single `c` must wait for both parents. Starting it when the first branch arrives would violate the other branch's sequence. Every `+` retains its barrier. A slot limit can delay a node without adding a dependency. The same rules apply to `seq` and `par`.
 
-**Validate the complete graph.** Reject self-dependencies (`p + p`), cycles (`check + format + check`) and incompatible deadline or cancellation scopes before any step starts. Inspection and execution should identify the same problem using public labels and positions. Suggest `check.refresh()` for the second check. Give both references a common deadline with `(p & p).within(ms)`. Reject ambiguous ownership in `p.within(ms) & p` or use an independent copy for the second branch.
+**Validate the complete graph.** Reject self-dependencies (`p + p`), cycles (`check + format + check`) and incompatible deadline or cancellation scopes before any step starts. Inspection and execution identify the same problem using public labels. Suggest `check.refresh()` for the second check. Give both references a common deadline with `(p & p).within(ms)`. Reject ambiguous ownership in `p.within(ms) & p` or use an independent copy for the second branch.
 
 ### Inspect a selected plan
 
 The occurrence tree describes **containment**. The directed acyclic graph (DAG) describes **precedence** between execution nodes. Inspection exposes both in a single view.
 
-Suppose contract tests need a compiled application and an exported schema. Documentation needs only the schema. Given four steps, the proposed API lets a test check this rule without starting any command or MoonBit action.
+Suppose contract tests need a compiled application and an exported schema. Documentation needs only the schema. Given four steps, the [inspection API](../inspection.mbt) lets a test check this rule without starting any command or MoonBit action.
 
 ```moonbit
 let verify = (compile & schema) + tests
@@ -70,13 +70,15 @@ assert_true(view.node(tests).requires(view.node(compile)))
 
 Compare this with `(compile & schema) + (tests & docs)`. That expression explicitly makes documentation wait for compilation. Both plans require the schema before tests. The graph belongs to the selected plan, so a dependency query needs that plan's view.
 
-| Candidate API | Contract |
+| API | Contract |
 | --- | --- |
 | `pipeline.inspect()` | Validate the plan and return a read-only view. Keep the plan executable. |
 | `view.root()` | Walk the occurrence tree in source order. Expose kinds, public labels, ordered children, deadlines and a node reference for each leaf. |
 | `view.nodes()`, `view.node(p)` | List distinct nodes or resolve a leaf by construction identity. Diagnose an absent or composite plan. |
 | `view.find(label)` | Return all distinct nodes with the label, including independent copies. An absent label yields an empty collection. |
 | `node.id()`, `node.occurrences()` | Correlate an opaque identity with all its positions. Preserve IDs across inspections of the same plan. |
+| `occurrence.path()`, `occurrence.node()` | Follow zero-based child indices from the root. A leaf resolves to its execution node. A group or deadline returns `None`. |
+| `node.predecessors()` | List distinct direct prerequisites contributed by all occurrences. |
 | `node.requires(other)` | Check whether the other node must succeed before this node can start, including transitive prerequisites. A node never requires itself in a valid graph. Reject references from another view. |
 
 For a separate package plan, the project labels each packaging step `Archive`. Require at least one match and check **every** distinct archive, including copies with the same label.
@@ -95,13 +97,17 @@ for output in archives {
 - `(tests + archive) & archive.refresh()` is a valid graph that fails this project rule. The independent copy has no test prerequisite.
 - `tests + validate + archive` passes through a transitive prerequisite. Reversing the order or making the two steps parallel fails.
 
-**Inspection boundary.** The current [Plan representation](../plan.mbt) wraps an async function. The examples assume an async context. A synchronous `view.node(p)` would need access to construction identity without evaluating arbitrary user code. Keep callbacks, raw arguments, interpolated values and environment data out of the view.
+**Inspection boundary.** Library-created plans wrap immutable descriptors. `inspect()` and `view.node(p)` are async because they obtain these descriptors through the [input type](../plan.mbt). The public `Input` constructor enables the compiler to wrap a bare function in `sh[build]`. Each inspection or run resolves a hand-written `Input` once per child position in its parent descriptor, even when the parent appears more than once. Return a stable descriptor to preserve identity across inspections. To defer a function until execution, use `sh[build]` or `@sh.action`. Neither the view nor its exports retain callbacks, raw arguments, interpolations or environment values.
 
-### Correlate execution outcomes
+### Export the graph
 
-A [run report](https://github.com/openlepus/moonsh/issues/21) records one terminal outcome per selected node per run. Link it to every occurrence. Two submissions of `p & p` yield one outcome each. One submission of `p & p.refresh()` yields two. A failed shared prerequisite can block several consumers. A rejected graph starts no work.
+`view.to_mermaid()` and `view.to_dot()` return diagram source for [Mermaid](https://mermaid.js.org/syntax/flowchart.html) and [Graphviz DOT](https://graphviz.org/doc/info/lang.html). The [exporters](../graph_export.mbt) assign the same local IDs in order of first appearance. These IDs disambiguate repeated labels within one diagram. Use `node.id()` for identity across inspections of the same plan.
 
-Distinguish running work interrupted by cancellation, queued work skipped before it started and branches omitted during selection. Omitted branches have no entry. Record timeouts at their scope, preserve completed outcomes and finalize the report after cleanup.
+Each distinct execution node appears once, even if isolated. Arrows go from each direct prerequisite to its dependent. Scopes, job limits and observed timing add no arrows. Use the [inspection walkthrough](../examples/inspection/README.md) to compare the tree and both graphs. Rendering is a separate operation.
+
+### Correlate observations
+
+A plan view describes prerequisites, without execution outcomes. For [run reports](https://github.com/openlepus/moonsh/issues/21), the correlation key is a run and a node identity. A shared step has one outcome per run that applies to every occurrence. A refreshed step has a separate identity. Keep timeouts associated with their scope and distinguish an interrupted step from one skipped before admission. Steps omitted by the selector never enter the view.
 
 ## Design references
 
