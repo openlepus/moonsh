@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
 }
 ----
 
@@ -77,6 +78,81 @@ async fn example(name : String, mode : String) -> String {
 }
 
 ///|
+/// Reject even a single unframed line on the agent's stdout.
+fn agent_records(output : String) -> Array[Json] raise {
+  guard output.strip_suffix("\n") is Some(lines) else {
+    fail("Missing JSON Lines terminator")
+  }
+  let records = []
+  for line in lines.split("\n") {
+    let item = @json.parse(line.to_owned())
+    guard item is { "v": 1, "run_id": String(_), "event": String(_), .. } else {
+      fail("Invalid agent event")
+    }
+    records.push(item)
+  }
+  records
+}
+
+///|
+async fn check_agent() -> Unit {
+  let logs = agent_records(example("agent_events", ""))
+  assert_true(logs.any(e => e is { "event": "stdout", "newline": true, .. }))
+  assert_true(
+    logs.last() is Some({ "event": "run_finished", "outcome": "succeeded", .. }),
+  )
+  let quiet = agent_records(example("agent_events", "--events-only"))
+  assert_false(quiet.any(e => e is { "event": "stdout" | "stderr", .. }))
+  assert_eq(quiet.length(), 8)
+  assert_eq(logs.length(), 10)
+  let failed = @process.run(
+    "moon",
+    ["run", "--deny-warn", "examples/agent_events", "--", "--fail"],
+    stdout=Collect,
+    stderr=Collect,
+    accepted_exit_code=_ => true,
+  )
+  assert_true(failed.exit_code != 0)
+  let events = agent_records(failed.stdout_text())
+  guard events.last()
+    is Some(
+      {
+        "event": "run_finished",
+        "cause": "step_failed",
+        "run_id": run,
+        "node_id": id,
+        ..
+      },
+    ) else {
+    fail("Missing task failure")
+  }
+  assert_true(
+    events.any(e => {
+      e
+      is {
+        "event": "stderr",
+        "run_id": source,
+        "node_id": node,
+        "text": String(diagnostic),
+        ..
+      } &&
+      node == id &&
+      source == run &&
+      diagnostic.contains("apple")
+    }),
+  )
+  assert_true(
+    events.any(e => {
+      e is { "event": "finished", "node_id": node, "exit_code": 1, .. } &&
+      node == id
+    }),
+  )
+  assert_true(
+    events.any(e => e is { "event": "skipped", "label": "Index digest", .. }),
+  )
+}
+
+///|
 async fn main {
   let en = @fs.read_text("README.mbt.md")
   let zh = @fs.read_text("README.zh-CN.md")
@@ -106,6 +182,7 @@ async fn main {
   assert_eq(started.length(), 5)
   assert_eq(started[4].to_owned(), "Join")
   assert_eq(started.filter(s => s == "Shared").length(), 1)
+  check_agent()
   let diagram = "```mermaid\n" +
     example("inspection", "mermaid").trim_end().to_owned()
   for
@@ -113,6 +190,7 @@ async fn main {
       ("examples/composition", "fn fork_join("),
       ("examples/sharing", "async fn count_starts("),
       ("examples/inspection", "fn connect("),
+      ("examples/agent_events", "async fn workflow("),
       ("examples/build_workflow", "fn select_plan("),
     ] {
     guard en.contains("/\{dir}/README.md)") && zh.contains("/\{dir}/README.md)") else {

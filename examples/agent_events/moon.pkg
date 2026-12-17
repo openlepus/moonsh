@@ -1,0 +1,14 @@
+import {
+  "openlepus/moonsh" @sh,
+  "openlepus/moonsh/jsonl",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/async/stdio",
+  "moonbitlang/core/env",
+}
+
+import {
+  "moonbitlang/core/test",
+} for "wbtest"
+
+pkgtype(kind: "executable")

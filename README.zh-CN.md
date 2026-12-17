@@ -164,8 +164,9 @@ MoonBit 的 `let` 语句支持[模式匹配](https://docs.moonbitlang.cn/languag
 | 模式 | 适用输入 | 绑定类型 | 行为 |
 | --- | --- | --- | --- |
 | `Step(p)` | 全部 | `Plan` | 定义任务，暂不执行。输入为句柄时，任务只负责等待。 |
-| `@sh.Run` | 全部 | 无 | 执行并等待完成，不捕获输出。 |
-| `Spawn(h)` | 全部 | `Handle[Unit]` | 启动后台任务，不捕获输出。 |
+| `@sh.Run` | 全部 | 无 | 等待执行完成，失败时抛出错误。 |
+| `Report(r)` | 函数、计划 | `RunReport` | 等待执行完成，任务失败时也能取得报告。调用 `r.check()` 可重新抛出原始错误。 |
+| `Spawn(h)` | 全部 | `Handle[Unit]` | 启动后台任务。 |
 | `Job(h)` | 命令 | `Handle[String]` | 启动后台命令并捕获标准输出。 |
 | `Await(s)` | 函数、计划、句柄 | `String?` | 执行函数或计划，或等待已有句柄。`Job` 句柄返回 `Some(输出)`，其余返回 `None`。 |
 | `Line(s)` | 命令 | `String` | 执行并捕获标准输出，移除末尾所有 LF，保留内部换行。 |
@@ -206,8 +207,12 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 | `@sh.context()`、`ctx["Build"] <+ "moon build"` | 在同步函数中构造命令或计划。 |
 | `sh.at(dir)`、`sh.env(vars)`、`sh.accept([0, 1])` | 为新命令设置工作目录、环境变量和允许的退出码。默认仅接受退出码 0。 |
 | `plan.within(ms)`、`plan.run(jobs=2)` | 设置包含排队时间的超时，或直接执行计划。每次提交独立限制并发数，默认为 2。 |
-| `@sh.script(workflow, reporter=@console.plain)` | 导入 [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md)，为每次提交的计划逐行输出进度和含耗时的执行报告。 |
+| `@sh.script(workflow, reporter=@console.plain)` | 导入 [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md)，逐行输出进度、带任务标识的命令日志和含耗时的执行报告。 |
 | `plan.run(reporter=@console.tree)` | 在实时任务树中查看并行任务的状态和耗时。CI 和重定向场景自动使用纯文本。省略 `reporter` 时调度器默认静默。 |
+| `@jsonl.reporter(write_line, logs=true, on_error~)` | 向专用通道发送 [JSON Lines](https://github.com/openlepus/moonsh/blob/main/jsonl/README.md)。省略 `logs=true` 时仅发送生命周期事件。子进程输出可能包含敏感或不可信的文本。 |
+| `@sh.reporters([@console.tree, events])` | 在终端展示任务树，同时向独立通道发送同一次执行的事件。 |
+| `let @sh.Report(report) = sh[plan]` | 通过 `report.succeeded()` 或 `report.failed()` 判断执行结果，按需调用 `report.check()`。 |
+| `report[step]`、`report.lookup(step)` | 按任务身份查询执行结果和可选的耗时。未选入计划的任务返回 `None`。 |
 | `report.duration_ms(node)` | 读取任务耗时（毫秒），不含排队时间。跳过或未选中的任务没有耗时记录。 |
 | `plan.run(on_progress=show_progress)` | 每个实际执行的节点在开始和结束时分别通知 `(node, Started)` 和 `(node, Finished(outcome))`。跳过的节点不产生事件。 |
 | `plan.run(on_report=show_results)` | 清理结束后调用一次 `show_results(report : @sh.RunReport)`。执行失败时也会交付报告，原有错误继续向上传播。 |
@@ -232,5 +237,6 @@ Moonsh 直接启动进程。模板不支持 Shell 引号、重定向、通配符
 - [共享任务或通过 `refresh()` 创建独立副本](https://github.com/openlepus/moonsh/blob/main/examples/sharing/README.md)
 - [预览、导出或执行同一计划](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md)
 - [按 Git 变更选择检查项并验证源码包](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
+- [通过 AI Agent 定位失败任务的 stderr](https://github.com/openlepus/moonsh/blob/main/examples/agent_events/README.md)
 
 [已知问题](https://github.com/openlepus/moonsh/blob/main/docs/known-issues.md) · [设计与参考资料（英文）](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [贡献指南](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)

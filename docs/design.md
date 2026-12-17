@@ -129,7 +129,11 @@ The application selects a plan and defines its own rules. Moonsh schedules the s
 
 ### Reporters
 
-Pass `reporter=@console.plain` or `reporter=@console.tree` to `@sh.script` for all submissions through its receiver, or to `plan.run` for a single submission. The [console package](../console/README.md) owns terminal detection and formatting. Without a reporter or callbacks, the scheduler emits no output and allocates no report. The application controls child process output.
+Pass `reporter=@console.plain` or `reporter=@console.tree` to `@sh.script` for all submissions through its receiver, or to `plan.run` for a single submission. The [console package](../console/README.md) owns terminal detection and formatting. By default the scheduler emits no progress and allocates a report only when requested.
+
+Use `@sh.reporters([@console.tree, events])` to observe a single submission from multiple destinations. Listeners share the run ID, node identities and timing data. Each notification visits subscribed listeners in declaration order. All refresh activities stop before final reports. A [JSON Lines reporter](../jsonl/README.md) emits lifecycle events by default, even when the console displays command output. Enable `logs=true` for each destination that should receive command text. Keep the machine-readable stream separate from human output.
+
+Only an `on_output` subscription redirects inherited streams of scheduled commands through Moonsh. Each channel has a concurrent reader that awaits its subscribers, bounding memory and applying backpressure. Fragments preserve order within a channel. Separate channels and concurrent tasks can interleave. Pipe payloads, explicit redirects, captured output and arbitrary writes by MoonBit functions retain their own destinations. The report stores no logs. Treat child text as untrusted input.
 
 Each validated submission opens one listener, including a plan submitted with `Spawn`. A direct command, a preview, a `Step` binding or a wait on a handle opens none. Explicitly composing a handle into a plan with `Step` creates an observable wait node when that plan runs. Derived receivers inherit the script's reporter. Direct calls to `plan.run` use their own options.
 

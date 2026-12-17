@@ -164,8 +164,9 @@ Qualify constructors with the package name, as in `@sh.Step(p)`. To use `Step(p)
 | Pattern | Input | Bound type | Behavior |
 | --- | --- | --- | --- |
 | `Step(p)` | All | `Plan` | Define a task for later. For a handle, the task waits for existing work. |
-| `@sh.Run` | All | — | Run and wait for completion without capturing output. |
-| `Spawn(h)` | All | `Handle[Unit]` | Start a background task without capturing output. |
+| `@sh.Run` | All | — | Wait for completion and propagate failures. |
+| `Report(r)` | Function, plan | `RunReport` | Wait for the results, including task failures. Call `r.check()` to propagate the original failure. |
+| `Spawn(h)` | All | `Handle[Unit]` | Start a background task. |
 | `Job(h)` | Command | `Handle[String]` | Start a background command and capture stdout. |
 | `Await(s)` | Function, plan, handle | `String?` | Run a function or plan, or wait for a handle. A `Job` yields `Some(stdout)`. Other inputs yield `None`. |
 | `Line(s)` | Command | `String` | Run and capture stdout. Strip all trailing LF characters and preserve internal line breaks. |
@@ -206,8 +207,12 @@ Moonsh launches programs directly. Templates do not support shell quoting, redir
 | `@sh.context()`, `ctx["Build"] <+ "moon build"` | Construct a command or plan in a synchronous helper. |
 | `sh.at(dir)`, `sh.env(vars)`, `sh.accept([0, 1])` | Derive a working directory, environment or set of accepted exit codes. Only zero succeeds by default. |
 | `plan.within(ms)`, `plan.run(jobs=2)` | Set a timeout including queue time or execute a plan directly. Each submission has its own job limit, which defaults to two. |
-| `@sh.script(workflow, reporter=@console.plain)` | Import [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md) for line-by-line progress and a timed report on each submitted plan. |
+| `@sh.script(workflow, reporter=@console.plain)` | Import [`openlepus/moonsh/console`](https://github.com/openlepus/moonsh/blob/main/console/README.md) for line-by-line progress, task-labelled command output and a timed report. |
 | `plan.run(reporter=@console.tree)` | Follow concurrent tasks in a live tree. CI and redirected output use plain lines. Omit the reporter for silent scheduling. |
+| `@jsonl.reporter(write_line, logs=true, on_error~)` | Send [JSON Lines](https://github.com/openlepus/moonsh/blob/main/jsonl/README.md) to a dedicated destination. Omit `logs=true` for lifecycle events only. Child output can contain sensitive or untrusted text. |
+| `@sh.reporters([@console.tree, events])` | Observe one run in the terminal and send events to a separate stream. |
+| `let @sh.Report(report) = sh[plan]` | Inspect `report.succeeded()` or `report.failed()` before calling `report.check()`. |
+| `report[step]`, `report.lookup(step)` | Look up a single task by identity. A selected task has an outcome and optional duration. An omitted task returns `None`. |
 | `report.duration_ms(node)` | Read elapsed milliseconds, excluding queue time. Skipped and unselected tasks have no duration. |
 | `plan.run(on_progress=show_progress)` | Receive `(node, Started)` and `(node, Finished(outcome))` as each distinct step runs. Skipped steps emit no events. |
 | `plan.run(on_report=show_results)` | Call `show_results(report : @sh.RunReport)` once after cleanup, including on failure. Execution errors still propagate. |
@@ -232,5 +237,6 @@ The [run report](https://github.com/openlepus/moonsh/blob/main/docs/design.md#ru
 - [Share a step or create an independent copy with `refresh()`](https://github.com/openlepus/moonsh/blob/main/examples/sharing/README.md)
 - [Preview, export or execute the same plan](https://github.com/openlepus/moonsh/blob/main/examples/inspection/README.md)
 - [Select checks by Git commit and verify the source archive](https://github.com/openlepus/moonsh/blob/main/examples/build_workflow/README.md)
+- [Trace a failed task to its stderr from an AI agent](https://github.com/openlepus/moonsh/blob/main/examples/agent_events/README.md)
 
 [Known issues](https://github.com/openlepus/moonsh/blob/main/docs/known-issues.md) · [Design limits and references](https://github.com/openlepus/moonsh/blob/main/docs/design.md) · [Contributing](https://github.com/openlepus/moonsh/blob/main/CONTRIBUTING.md) · [Apache-2.0](https://github.com/openlepus/moonsh/blob/main/LICENSE)
