@@ -76,7 +76,7 @@ async fn Compiled::execute(
   on_progress? : (NodeRef, Progress) -> Unit,
   on_report? : (RunReport) -> Unit,
 ) -> Unit {
-  let { jobs, reporter, shared, } = executor
+  let { jobs, reporter, .. } = executor
   let timed = report.map(report => {
     (RunInfo::{ report, jobs, opening: [], }, @bench.monotonic_clock_start())
   })
@@ -120,7 +120,7 @@ async fn Compiled::execute(
     on_progress: progress,
     on_output: observer.on_output,
     executor,
-    slots: shared.unwrap_or_else(() => @semaphore.Semaphore(jobs)),
+    slots: @semaphore.Semaphore(jobs),
     failed: false,
     signals: Map([]),
     report,
@@ -256,21 +256,29 @@ async fn execute_stage(
   index : Int32,
   refresh_scope~ : Bool,
 ) -> Unit {
-  let work = state.plan.work[index]
-  // Waiting for children cannot hold the last slot they need to start.
-  let metered = !(work is Coordinate(_) && state.executor.shared is Some(_))
-  if metered {
-    state.slots.acquire()
+  if state.executor.shared is Some(_) && state.plan.work[index] is Coordinate(_) {
+    // Waiting for children cannot hold the last slot they need to start.
+    return invoke_stage(state, label, index, refresh_scope~)
   }
+  // Limit the number of contenders each run sends to the shared FIFO.
+  // Leave other ready leaves in this run's own cancellation scope.
+  state.slots.acquire()
+  defer state.slots.release()
+  guard !state.failed else { return }
+  state.executor.with_slot(() => {
+    invoke_stage(state, label, index, refresh_scope~)
+  })
+}
+
+///|
+async fn invoke_stage(
+  state : Schedule,
+  label : String,
+  index : Int32,
+  refresh_scope~ : Bool,
+) -> Unit {
   let mut completed = false
-  defer {
-    if !completed {
-      state.failed = true
-    }
-    if metered {
-      state.slots.release()
-    }
-  }
+  defer (if !completed { state.failed = true })
   guard !state.failed else { return }
   if @async.is_being_cancelled() {
     @async.pause()
@@ -300,7 +308,7 @@ async fn execute_stage(
       Some(output => send({ view: state.plan.view, index, }, output))
     None => None
   }
-  work.invoke(state.executor, emit) catch {
+  state.plan.work[index].invoke(state.executor, emit) catch {
     cause => {
       if @async.is_being_cancelled() {
         raise cause

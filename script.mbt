@@ -187,7 +187,7 @@ pub impl Mode for Step with fn dispatch(sh, piece) {
 ///|
 pub impl Mode for Run with fn dispatch(sh, piece) {
   let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
-  sh.state.executor.direct(() => cmd.run() |> ignore)
+  sh.state.executor.with_slot(() => cmd.run() |> ignore)
   Run
 }
 
@@ -200,14 +200,14 @@ pub impl Mode for Line with fn dispatch(sh, piece) {
 ///|
 pub impl Mode for Text with fn dispatch(sh, piece) {
   let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
-  Text(sh.state.executor.direct(() => capture(cmd)))
+  Text(sh.state.executor.with_slot(() => capture(cmd)))
 }
 
 ///|
 pub impl Mode for Spawn with fn dispatch(sh, piece) {
   let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
   let task = sh.state.group.spawn(() => {
-    sh.state.executor.direct(() => cmd.run() |> ignore)
+    sh.state.executor.with_slot(() => cmd.run() |> ignore)
   })
   Spawn(started(task, _ => None))
 }
@@ -216,13 +216,13 @@ pub impl Mode for Spawn with fn dispatch(sh, piece) {
 pub impl Mode for Job with fn dispatch(sh, piece) {
   let cmd : @process.Cmd = PartResult::emit(sh.ctx, piece)
   let task = sh.state.group.spawn(() => {
-    sh.state.executor.direct(() => capture(cmd))
+    sh.state.executor.with_slot(() => capture(cmd))
   })
   Job(started(task, text => Some(text)))
 }
 
 ///|
-async fn[T] Executor::direct(self : Executor, work : async () -> T) -> T {
+async fn[T] Executor::with_slot(self : Executor, work : async () -> T) -> T {
   guard self.shared is Some(slots) else { return work() }
   slots.acquire()
   defer slots.release()

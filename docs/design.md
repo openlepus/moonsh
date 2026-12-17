@@ -164,6 +164,8 @@ Each distinct execution node appears once, even if isolated. Arrows go from each
 
 Each `plan.run(jobs=2)` and each default script submission owns its limit. Two concurrent submissions can therefore run four tasks. Set `@sh.script(workflow, jobs=2, shared=true)` to give all submissions through that receiver a single pool. Derived receivers such as `sh.at(dir)` use the same pool. Separate scripts and standalone calls such as `plan.run()` and `@sh.capture(cmd)` remain independent.
 
+When submissions overlap, each plan can have at most `jobs` workers running or waiting for a shared slot. Other ready leaves wait within their own submission. A wide plan cannot fill the shared queue with all its remaining leaves. This limit applies per submission. It does not specify an order between independent tasks.
+
 Each ordinary function, command or process pipeline occupies one slot through cleanup, regardless of the number of OS processes. Direct `Run`, `Line`, `Text`, `Job` and `Spawn` commands participate. Constructing a command or plan, waiting on a handle, joining an existing occurrence and waiting for prerequisites use no shared slots. A queued task can time out before admission. Its result is `Skipped`. Each submission retains its own graph, run ID, failure state and report. An unhandled background failure still propagates through its owning script group.
 
 Use [`sh.scope(label, body)`](../examples/sharing/README.md#share-a-job-limit) when a step submits and waits for children. It captures the command context, then opens a nested script under the submitting executor. Its body coordinates work without a shared slot. Its child receiver shares the limit and reporter, and joins its own children on completion or cancellation. The outer graph sees one action. Plans submitted inside the body have separate graphs and reports. A scope and a handle wait can appear active alongside all workers, so `jobs` counts workers rather than visible rows.
@@ -206,7 +208,7 @@ The scheduler starts a monotonic timer at admission, after dependency and slot w
 
 ### Events and outcomes
 
-Progress and reporting are independent. A synchronous `on_progress(node, event)` callback observes `Started` after the scheduler acquires a slot and `Finished(outcome)` as the invocation leaves it. A shared node emits one pair per run. Waiting for the same node, waiting for a slot or skipping a step generates no event. Callbacks run inline, so keep them brief. Events follow actual execution order and may interleave.
+Progress and reporting are independent. A synchronous `on_progress(node, event)` callback observes `Started` after admission and `Finished(outcome)` as the invocation leaves it. A shared node emits one pair per run. Waiting for the same node, waiting for a slot or skipping a step generates no event. Callbacks run inline, so keep them brief. Events follow actual execution order and may interleave.
 
 Pass a synchronous, non-raising function to `plan.run(on_report=...)` to observe a completed submission. Validation happens first. An invalid plan or job limit starts no work and produces no report. After the task group has joined all children and finished cleanup, Moonsh calls the function once before returning or propagating an error. The default execution path allocates no report.
 

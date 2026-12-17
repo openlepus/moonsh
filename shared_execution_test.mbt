@@ -292,3 +292,88 @@ async test "a shared failure cancels duplicate waiters and never retries the ste
   assert_true(failed)
   assert_eq(calls, 1)
 }
+
+///|
+async test "a sequence between parallel groups gates both outputs" {
+  let input = @semaphore.Semaphore(1, initial_value=0)
+  let mut complete = false
+  let b = @sh.task("B", () => input.release())
+  let a = @sh.task("A", () => {
+    input.acquire()
+    @async.pause()
+    complete = true
+  })
+  let c = @sh.task("C", () => assert_true(complete))
+  let d = @sh.task("D", () => assert_true(complete))
+  let barrier = (a & b) + (c & d)
+  assert_true(barrier.inspect().requires(d, a))
+  barrier.within(3000).run(jobs=2)
+}
+
+///|
+async test "a shared failure blocks both dependents once per submission" {
+  let mut calls = 0
+  let reject = @sh.task("Source", () => {
+    calls += 1
+    fail("unavailable")
+  })
+  let target = @sh.task("Output", () => fail("blocked"))
+  let plan = (reject + target) & (reject + target.refresh())
+  @sh.script(
+    sh => {
+      for expected in [1, 2] {
+        let @sh.Report(report) = sh[plan.within(3000)]
+        assert_eq(calls, expected)
+        assert_true(
+          report.entries().map(e => e.1.outcome)
+          is [Failed(ActionError), Skipped, Skipped],
+        )
+      }
+    },
+    jobs=1,
+    shared=true,
+  )
+}
+
+///|
+async test "one wide submission cannot enqueue all its leaves ahead of a later run" {
+  for jobs in [1, 2] {
+    let ready = @semaphore.Semaphore(jobs, initial_value=0)
+    let release = @semaphore.Semaphore(jobs, initial_value=0)
+    let mut starts = 0
+    let mut at_small = -1
+    let p = @sh.task("Item", () => {
+      starts += 1
+      if starts <= jobs {
+        ready.release()
+        release.acquire()
+      }
+    })
+    let wide = @sh.par(Array::makei(64, _ => p.refresh()))
+    let small = @sh.task("Small", () => at_small = starts)
+    @async.with_timeout(3000, () => {
+      @sh.script(
+        sh => {
+          let Spawn(batch) = sh[wide]
+          for _ in 0..<jobs {
+            ready.acquire()
+          }
+          let Spawn(other) = sh[small]
+          @async.pause()
+          for _ in 0..<jobs {
+            release.release()
+          }
+          other.wait()
+          batch.wait()
+        },
+        jobs~,
+        shared=true,
+      )
+    })
+    assert_eq(starts, 64)
+    assert_true(
+      at_small >= jobs && at_small < starts,
+      msg="small started after \{at_small}/64",
+    )
+  }
+}
