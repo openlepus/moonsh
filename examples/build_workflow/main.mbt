@@ -1,5 +1,5 @@
 ///|
-using @sh {type Plan, type Step, type Text, type Line}
+using @sh {type Plan, type Text, type Line}
 
 ///|
 priv struct Stages {
@@ -23,21 +23,71 @@ async fn check_guide(project : String) -> Unit {
 }
 
 ///|
-async fn archive_source(sh : @sh.Shell) -> Unit {
-  @stdio.stdout.text.write("Creating source archive\n")
-  let @sh.Run = sh <+ "moon package --list"
-  // Packaging can succeed with an empty ZIP under a parent .moonignore.
-  let @sh.Run = sh <+ "unzip -tq _build/publish/demo-release_name-0.1.0.zip"
+/// Keep concurrent child output off the progress stream. With progress
+/// disabled the commands inherit their usual stdout and stderr.
+fn output(cmd : @process.Cmd, log : String?) -> @process.Cmd {
+  match log {
+    None => cmd
+    Some(path) =>
+      cmd.with_context(stdout=AppendFile(path[:]), stderr=DuplicateStdout)
+  }
 }
 
 ///|
-fn stages(shell : @sh.Shell, project : String) -> Stages raise {
-  let sh = shell.at(project)
-  let Step(format) = sh.stage("Formatting") <+ "moon fmt --check"
-  let Step(compile) = sh.stage("Build library") <+ "moon build --deny-warn"
-  let Step(tests) = sh.stage("Unit tests") <+ "moon test --deny-warn"
-  let guide = @sh.action("Check guide link", check_guide, project)
-  let archive = @sh.action("Source archive", archive_source, sh)
+async fn archive_source(input : (@sh.Context, String?)) -> Unit {
+  let (sh, log) = input
+  if log is None {
+    @stdio.stdout.text.write("Creating source archive\n")
+  }
+  output(sh <+ "moon package --list", log).run() |> ignore
+  // Packaging can succeed with an empty ZIP under a parent .moonignore.
+  output(sh <+ "unzip -tq _build/publish/demo-release_name-0.1.0.zip", log).run()
+  |> ignore
+}
+
+///|
+fn stages(
+  project : String,
+  log? : String,
+  demo~ : Bool = false,
+) -> Stages raise {
+  let sh = @sh.context().at(project)
+  // Delays belong to the example tasks, never to the scheduler or clock.
+  fn command(
+    label : String,
+    cmd : @process.Cmd,
+    seconds : String,
+  ) -> Plan raise {
+    let task = if demo {
+      @process.Cmd::sequence([sh.command("sleep", [seconds]), cmd])
+    } else {
+      cmd
+    }
+    @sh.step(label, output(task, log))
+  }
+  let format = command("Formatting", sh <+ "moon fmt --check", "2.8")
+  let compile = command("Build library", sh <+ "moon build --deny-warn", "2.6")
+  let tests = command("Unit tests", sh <+ "moon test --deny-warn", "1.8")
+  let guide = @sh.action(
+    "Check guide link",
+    path => {
+      if demo {
+        @async.sleep(1400)
+      }
+      check_guide(path)
+    },
+    project,
+  )
+  let archive = @sh.action(
+    "Source archive",
+    input => {
+      if demo {
+        @async.sleep(1400)
+      }
+      archive_source(input)
+    },
+    (sh, log),
+  )
   { format, compile, guide, tests, archive, }
 }
 
@@ -85,11 +135,43 @@ async fn changed_paths(sh : @sh.Shell) -> Array[String] {
 }
 
 ///|
-fn parse_args(args : Array[String]) -> (String, String, Bool) raise {
+priv enum Execution {
+  Preview
+  Dot
+  Execute(Display)
+}
+
+///|
+priv enum Display {
+  Auto
+  Demo
+  Plain
+  Tree
+  Off
+}
+
+///|
+fn parse_args(args : Array[String]) -> (String, String, Execution) raise {
   match args {
-    [_, project, mode] => (project, mode, false)
-    [_, project, mode, "--run"] => (project, mode, true)
-    _ => fail("Usage: moon run examples/build_workflow -- PROJECT MODE [--run]")
+    [_, project, mode] | [_, project, mode, "--no-progress"] =>
+      (project, mode, Preview)
+    [_, project, mode, "--dot"] => (project, mode, Dot)
+    [_, project, mode, "--run"] => (project, mode, Execute(Auto))
+    [_, project, mode, "--run", "--demo"]
+    | [_, project, mode, "--demo", "--run"] => (project, mode, Execute(Demo))
+    [_, project, mode, "--run", "--progress=plain"]
+    | [_, project, mode, "--progress=plain", "--run"] =>
+      (project, mode, Execute(Plain))
+    [_, project, mode, "--run", "--progress=tree"]
+    | [_, project, mode, "--progress=tree", "--run"] =>
+      (project, mode, Execute(Tree))
+    [_, project, mode, "--run", "--no-progress"]
+    | [_, project, mode, "--no-progress", "--run"] =>
+      (project, mode, Execute(Off))
+    _ =>
+      fail(
+        "Usage: moon run examples/build_workflow -- PROJECT MODE [--dot | --run [--progress=plain | --progress=tree | --no-progress | --demo]]",
+      )
   }
 }
 
@@ -130,8 +212,8 @@ fn report_text(report : @sh.RunReport) -> String {
   for (node, outcome) in report.entries() {
     lines.push("  \{node.label()}: \{outcome}")
   }
-  if report.cause() is Some(StepFailed(step)) {
-    lines.push("Stopped by \{step.label()}")
+  if stop_reason(report) is Some(reason) {
+    lines.push(reason)
   }
   lines.join("\n")
 }
@@ -142,23 +224,75 @@ fn render_report(report : @sh.RunReport) -> Unit {
 }
 
 ///|
+fn stop_reason(report : @sh.RunReport) -> String? {
+  match report.cause() {
+    None => None
+    Some(StepFailed(step)) => Some("Stopped by \{step.label()}")
+    Some(DeadlineExceeded(_)) => Some("Deadline exceeded")
+    Some(Interrupted) => Some("Interrupted")
+  }
+}
+
+///|
 async fn build(sh : @sh.Shell) -> Unit {
-  let (project, mode, run) = parse_args(@env.args())
+  let (project, mode, execution) = parse_args(@env.args())
+  workflow(sh, project, mode, execution)
+}
+
+///|
+async fn workflow(
+  sh : @sh.Shell,
+  project : String,
+  mode : String,
+  execution : Execution,
+) -> Unit {
   let paths = if mode == "changed" { changed_paths(sh.at(project)) } else { [] }
-  let steps = stages(sh, project)
+  let dir = match execution {
+    Execute(Auto | Demo | Tree | Plain) =>
+      Some(@fs.tmpdir(prefix="moonsh-progress"))
+    _ => None
+  }
+  defer (if dir is Some(path) { @fs.remove(path, recursive=true) })
+  let log = dir.map(path => path + "/commands.log")
+  let steps = stages(project, log?, demo=execution is Execute(Demo))
   let plan = select_plan(steps, mode, paths).within(60000)
   let view = plan.inspect()
   if mode == "package" {
     check_package(view, steps.tests)
   }
-  @stdio.stdout.text.write("Plan\n" + plan.preview() + "\n")
-  if run {
-    @stdio.stdout.text.write("\nExecuting plan (jobs=\{JOBS})\n")
-    plan.run(
-      jobs=JOBS,
-      on_progress=show_progress(view.nodes().length()),
-      on_report=render_report,
-    )
+  match execution {
+    Dot => @stdio.stdout.text.write(view.to_dot() + "\n")
+    Preview => println(tree(view.root(), mode, Preview).join("\n"))
+    Execute(Off) => plan.run(jobs=JOBS, on_report=render_report)
+    Execute(display) => {
+      errdefer @async.protect_from_cancel(() => replay_log(log))
+      let prefer_tree = display is Tree ||
+        (display is (Auto | Demo) && @env.get_env_var("CI") != Some("true"))
+      if prefer_tree && interactive(sh) {
+        run_live(plan, view, mode)
+      } else {
+        plan.run(
+          jobs=JOBS,
+          on_progress=show_progress(view.nodes().length()),
+          on_report=render_report,
+        )
+      }
+    }
+  }
+}
+
+///|
+/// Stream the log without loading it into memory. A missing log (for
+/// example, a failed guide check) must never replace the original error.
+async fn replay_log(log : String?) -> Unit {
+  if log is Some(path) {
+    try {
+      let file = @fs.open(path, mode=ReadOnly)
+      defer file.close()
+      @stdio.stderr.write_reader(file)
+    } catch {
+      _ => ()
+    }
   }
 }
 

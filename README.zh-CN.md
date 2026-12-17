@@ -15,7 +15,23 @@
 
 ![同一计划执行两次。第一次成功生成 ZIP，第二次单元测试返回退出码 2，打包步骤被跳过。](assets/workflow.gif)
 
-[工作流示例](examples/build_workflow/README.md#did-this-run-produce-the-archive)以并发上限 2 执行两次相同的计划。第一次生成 ZIP，第二次单元测试失败，打包任务未启动。录屏将实时进度与执行计划、最终报告并排展示，并放慢了回放速度。
+[工作流示例](examples/build_workflow/README.md#did-this-run-produce-the-archive)以并发上限 2 调度 3 项独立检查。文档检查结束后，编译立即启动，格式检查仍在运行。各任务结束时，计时随之停止。第一次执行成功生成 ZIP，第二次因单元测试失败跳过打包。Kitty 实录使用 `--demo` 为示例任务添加短暂延时，便于观察调度过程。
+
+<details>
+<summary>预览任务树、绘制依赖图与输出 CI 进度</summary>
+
+在仓库根目录执行以下命令。示例只输出 DOT，Graphviz 负责绘图，Kitty 负责显示。
+
+```sh
+moon run examples/build_workflow -- examples/build_workflow/sample package --dot \
+  | dot -Tpng | kitten icat
+```
+
+![Kitty 中的计划树、Graphviz 依赖图以及供 CI 使用的逐行进度。](assets/workflow-modes.gif)
+
+普通终端可将 `dot -Tpng | kitten icat` 换成 `dot -Tpng -o plan.png`，将图片保存到文件。[示例命令行](examples/build_workflow/README.md#select-output-for-a-terminal-or-a-script)默认预览任务树。加上 `--run` 后，交互终端原位刷新任务树，CI 逐行输出 `[n/N]` 进度。可用 `--progress=plain` 显式指定纯文本，或用 `--no-progress` 仅保留子进程输出与最终报告。
+
+</details>
 
 ## 构建流水线示例
 

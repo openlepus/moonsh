@@ -18,31 +18,29 @@ fn check_accounting(view : @sh.PlanView, report : @sh.RunReport) -> Unit raise {
 
 ///|
 async test "supplied paths select inspectable build steps without Git or a project directory" {
-  @sh.script(sh => {
-    let steps = stages(sh, "unused")
-    let docs = select_plan(steps, "changed", ["README.md", "docs/usage.md"])
-    let mixed = select_plan(steps, "changed", ["lib.mbt", "docs/usage.md"])
-    let packaging = select_plan(steps, "package", [])
-    let view = docs.inspect()
-    assert_eq(view.nodes().length(), 1)
+  let steps = stages("unused")
+  let docs = select_plan(steps, "changed", ["README.md", "docs/usage.md"])
+  let mixed = select_plan(steps, "changed", ["lib.mbt", "docs/usage.md"])
+  let packaging = select_plan(steps, "package", [])
+  let view = docs.inspect()
+  assert_eq(view.nodes().length(), 1)
+  assert_true(
+    view.node(steps.guide).id() == docs.inspect().node(steps.guide).id(),
+  )
+  let ci = mixed.inspect()
+  let tests = ci.node(steps.tests)
+  for prerequisite in [steps.format, steps.compile, steps.guide] {
+    assert_true(tests.requires(ci.node(prerequisite)))
+  }
+  for selected in [view, ci] {
+    let missing = @test.expect_error_async(() => {
+      check_package(selected, steps.tests)
+    })
     assert_true(
-      view.node(steps.guide).id() == docs.inspect().node(steps.guide).id(),
+      missing is Failure(msg) && msg.contains("Missing source archive"),
     )
-    let ci = mixed.inspect()
-    let tests = ci.node(steps.tests)
-    for prerequisite in [steps.format, steps.compile, steps.guide] {
-      assert_true(tests.requires(ci.node(prerequisite)))
-    }
-    for selected in [view, ci] {
-      let missing = @test.expect_error_async(() => {
-        check_package(selected, steps.tests)
-      })
-      assert_true(
-        missing is Failure(msg) && msg.contains("Missing source archive"),
-      )
-    }
-    check_package(packaging.inspect(), steps.tests)
-  })
+  }
+  check_package(packaging.inspect(), steps.tests)
 }
 
 ///|

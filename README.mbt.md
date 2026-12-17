@@ -15,7 +15,23 @@ English · [简体中文](https://github.com/openlepus/moonsh/blob/main/README.z
 
 ![Two runs of the same plan. The first creates a ZIP. In the second, tests fail with exit code 2 and packaging is skipped.](assets/workflow.gif)
 
-The [workflow example](examples/build_workflow/README.md#did-this-run-produce-the-archive) runs the same plan twice with two job slots. The first run produces a ZIP. In the second, unit tests fail and the archive step never starts. The recording pairs live progress with the plan and final report, slowed for readability.
+The [workflow example](examples/build_workflow/README.md#did-this-run-produce-the-archive) runs three independent checks with two job slots. Watch compilation start as soon as one slot opens. Each timer stops when its task finishes. The first run produces a ZIP. In the second, a failed test blocks packaging. The Kitty recording uses `--demo` to add short delays to these example tasks.
+
+<details>
+<summary>Preview the tree, draw the graph and stream progress to CI</summary>
+
+Run from the repository root. The example emits DOT without executing any tasks. Graphviz renders the image and Kitty displays it.
+
+```sh
+moon run examples/build_workflow -- examples/build_workflow/sample package --dot \
+  | dot -Tpng | kitten icat
+```
+
+![Kitty shows the plan tree, its Graphviz diagram and plain progress lines for CI.](assets/workflow-modes.gif)
+
+To save a file, replace `dot -Tpng | kitten icat` with `dot -Tpng -o plan.png`. The [example CLI](examples/build_workflow/README.md#select-output-for-a-terminal-or-a-script) previews a tree by default. With `--run`, it updates that tree in a terminal and emits plain `[n/N]` events in CI. Use `--progress=plain` to request plain text or `--no-progress` to keep only child output and the final report.
+
+</details>
 
 ## Example build pipeline
 

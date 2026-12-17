@@ -14,7 +14,7 @@ cp -R examples/build_workflow/sample/. "$project"
 moon run --deny-warn examples/build_workflow -- "$project" package
 ```
 
-The preview starts with `within 60000 ms`. The nested `parallel` groups contain formatting, compilation and a guide check. The `sequence` groups put tests after all three checks and the archive after tests. No planned step starts until you pass `--run`. The whole plan shares two job slots and a 60-second deadline.
+The preview shows a tree. The three children of `Parallel` can run independently. The enclosing `Sequence` waits for all three checks before testing, then waits for tests before packaging. The whole plan shares two job slots and a 60-second deadline. No planned step starts until you pass `--run`.
 
 ```sh
 moon run --deny-warn examples/build_workflow -- "$project" quick --run
@@ -28,14 +28,59 @@ moon run --deny-warn "$project/tools/verify_archive.mbtx" -- "$archive"
 | --- | --- |
 | `quick` | `moon fmt --check` and `moon build --deny-warn` can run together. |
 | `ci` | A MoonBit function also checks that the README links to a nonempty usage guide. Then the sample's one test passes. |
-| `package` | A successful CI plan reaches `Creating source archive`, then `moon package --list` writes a local ZIP and `unzip -tq` checks it. The sample has no publishing metadata, so warnings about the repository and license are expected. |
+| `package` | After tests pass, `moon package --list` writes a local ZIP and `unzip -tq` checks it. The sample omits publishing metadata, so the raw log can include repository and license warnings. |
 | `changed` | Check only the guide for a verified documentation-only commit. Otherwise run full CI or stop on a Git error. |
 
 The final command is a separate [smoke check](sample/tools/verify_archive.mbtx) using Moonsh 0.2.0 from Mooncakes. Its first run may need network access. It checks ZIP integrity and the six expected files, including sources, tests and documentation. The [sample's packaging rules](sample/.moonignore) exclude `tools/`. Generated build directories also stay out of the ZIP. Nothing is published.
 
+## Select output for a terminal or a script
+
+The [renderer](progress.mbt) belongs to this example. Moonsh itself only calls the observers you supply. An application can omit `on_progress` and consume the typed `RunReport` without producing terminal output.
+
+| Arguments after the mode | Output |
+| --- | --- |
+| None | A static tree with the deadline, sequential groups and parallel groups. |
+| `--run` | In an interactive terminal, one live tree becomes the final report. In CI and redirected output, each event gets a separate line. |
+| `--run --progress=plain` | Plain `[finished/selected] task · status` events and the report, even when an agent allocates a terminal. |
+| `--run --progress=tree` | Request the live tree even with `CI=true`. Redirected output and unsupported terminals still use plain lines. |
+| `--run --no-progress` | Child process output and the report, with progress disabled. |
+| `--run --demo` | Same automatic display as `--run`, with deliberate delays in the example tasks to make scheduling visible. |
+| `--dot` | DOT source on stdout, without starting the selected tasks. |
+
+The live tree needs a terminal of at least 72 columns by 12 rows, a usable `TERM`, and the Linux `test` and `stty` utilities. The timer starts when a task acquires a slot and freezes when that task finishes. Elapsed time uses `MM:SS.mmm` and excludes queue time. A skipped task has no duration. With progress enabled, child output goes to a temporary log and is replayed on stderr if the run fails. All modes preserve a nonzero exit on failure.
+
+```sh
+alias workflow='moon run examples/build_workflow -- "$project"'
+workflow package
+workflow package --run --demo
+workflow ci --run --progress=plain
+moon run --deny-warn examples/build_workflow -- "$project" ci --run --no-progress
+```
+
+![Plan preview, inline Graphviz image and plain CI progress in Kitty](../../assets/workflow-modes.gif)
+
+Use `--dot` to write only the selected plan's DOT source to standard output. It is a preview option and cannot be combined with `--run`. [Graphviz](https://graphviz.org/doc/info/command.html) is optional. To render the package graph as a file, run the following in the same terminal.
+
+```sh
+moon run --deny-warn examples/build_workflow -- "$project" package --dot > plan.dot
+dot -Tsvg plan.dot -o plan.svg
+dot -Tpng plan.dot -o plan.png
+```
+
+For inline display in [Kitty](https://sw.kovidgoyal.net/kitty/kittens/icat/), pipe the PNG to `kitten icat`. [WezTerm](https://wezterm.org/cli/imgcat.html) and [iTerm2](https://iterm2.com/documentation-images.html) provide their own image viewers.
+
+```sh
+moon run --deny-warn examples/build_workflow -- "$project" package --dot \
+  | dot -Tpng | kitten icat
+```
+
+![Graphviz rendering of the selected package plan](../../assets/workflow-plan.png)
+
+The image uses custom Graphviz colors. Compare `package --dot` with `changed --dot` after the guide-only commit below. The latter selects just one node.
+
 ## Compose the plan
 
-`let Step(compile)` describes a labelled command. `@sh.action` wraps the guide check and the archive function. The selector below accepts steps and a list of paths so you can test project policy independently of Git.
+`@sh.step` names each command after routing its output. `@sh.action` wraps the guide check and the archive function. Both produce a `Plan`. The selector below accepts steps and a list of paths so you can test project policy independently of Git.
 
 ```moonbit nocheck
 ///|
@@ -94,7 +139,7 @@ This compares **one commit**. A pull request can include earlier source changes,
 
 ## Did this run produce the archive?
 
-In `package` mode the script inspects the plan before starting any work. It checks that every `Source archive` node depends on the selected `Unit tests` step. It then submits that same plan.
+In `package` mode the script inspects the plan before starting any work. It checks that every `Source archive` node depends on the selected `Unit tests` step. It then submits that same plan. In plain mode, the callbacks are wired as follows.
 
 ```moonbit nocheck
 plan.run(
@@ -111,7 +156,7 @@ Keep the ZIP from a successful run. In the temporary project, change one test ex
 ```sh
 sha256sum "$archive"
 sed -i 's/widget-0\.1\.0\.zip/widget-0.2.0.zip/' "$project/lib_test.mbt"
-moon run --deny-warn examples/build_workflow -- "$project" package --run
+moon run --deny-warn examples/build_workflow -- "$project" package --run --progress=plain
 ```
 
 The script exits unsuccessfully. The report includes the test process's exit code and identifies the step that stopped the run.
